@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: #0B0B0D; color: #EDE8DF; font-family: "Space Grotesk", sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: #FF6B2C; text-decoration: none; }
+  a:hover { color: #FFA173; }
+  ::selection { background: #FF6B2C; color: #0B0B0D; }
+  @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  @keyframes caseIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  .nav-brand, .nav-toggle { display: none; }
+  .nav-checkbox { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  @media (max-width: 720px) {
+    .nav-spacer { display: none !important; }
+    .about-media { position: static !important; top: auto !important; }
+    .nav-brand { display: block; order: 1; flex: 1 1 auto; font-family: "JetBrains Mono", monospace; font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase; color: #EDE8DF; }
+    .nav-cv { order: 2; }
+    .nav-toggle { display: flex; order: 3; align-items: center; justify-content: center; width: 40px; height: 40px; margin: -8px -10px -8px 0; font-size: 17px; line-height: 1; color: #EDE8DF; cursor: pointer; }
+    .nav-toggle::before { content: "\2630"; }
+    .nav-checkbox:checked ~ .nav-toggle::before { content: "\2715"; }
+    .nav-checkbox:focus-visible ~ .nav-toggle { outline: 2px solid #FF6B2C; outline-offset: 2px; border-radius: 6px; }
+    .nav-links { order: 4; flex: 0 0 100% !important; display: none !important; flex-direction: column !important; justify-content: flex-start !important; align-items: stretch !important; gap: 0 !important; }
+    .nav-checkbox:checked ~ .nav-links { display: flex !important; }
+    .nav-links a { padding: 13px 2px; }
+    .nav-links a + a { border-top: 1px solid rgba(237, 232, 223, .08); }
+  }
+</style>
+</helmet>
+<div style="position:relative;background:#0B0B0D;overflow:hidden">
+
+<div style="position:fixed;inset:0;pointer-events:none;z-index:3;opacity:.5;background:radial-gradient(120% 80% at 80% -10%, rgba(255,107,44,.16), transparent 60%), radial-gradient(90% 60% at -10% 20%, rgba(120,140,255,.08), transparent 60%)"></div>
+
+<header style="position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 24px;padding:14px clamp(18px,5vw,40px);background:rgba(11,11,13,.72);backdrop-filter:blur(14px);border-bottom:1px solid rgba(237,232,223,.09)">
+  <div class="nav-spacer" style="flex:0 0 132px" aria-hidden="true"></div>
+  <a class="nav-brand" href="#top">Loum Vanchha</a>
+  <input class="nav-checkbox" type="checkbox" id="nav-open" />
+  <label class="nav-toggle" for="nav-open" aria-label="Toggle navigation"></label>
+  <nav class="nav-links" style="display:flex;flex:1 1 auto;justify-content:center;flex-wrap:wrap;gap:10px 26px;font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.12em;text-transform:uppercase">
+    <a href="#work" style="color:#A5A19A" style-hover="color:#EDE8DF">Work</a>
+    <a href="#about" style="color:#A5A19A" style-hover="color:#EDE8DF">About</a>
+    <a href="#skills" style="color:#A5A19A" style-hover="color:#EDE8DF">Skills</a>
+    <a href="#path" style="color:#A5A19A" style-hover="color:#EDE8DF">Experience</a>
+    <a href="#contact" style="color:#A5A19A" style-hover="color:#EDE8DF">Contact</a>
+  </nav>
+  <a class="nav-cv" href="uploads/LoumVanchha.pdf" download="" style="font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:#0B0B0D;background:#FF6B2C;padding:9px 16px;border-radius:999px;white-space:nowrap" style-hover="background:#FFA173;color:#0B0B0D">Download CV</a>
+</header>
+
+<section id="top" style="position:relative;z-index:2;max-width:1240px;margin:0 auto;padding:clamp(70px,10vw,120px) clamp(18px,5vw,40px) 90px">
+  <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#8A857D;margin-bottom:18px">Phnom Penh, Cambodia</div>
+  <h1 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(40px,11vw,164px);line-height:.88;letter-spacing:-.02em;margin:0 0 8px">Loum Vanchha</h1>
+  <div style="font-family:'Instrument Serif',serif;font-style:italic;font-size:clamp(22px,4.4vw,60px);line-height:1;color:#FF6B2C;margin-bottom:40px">{{ roleTitle }}</div>
+  <div style="display:flex;flex-wrap:wrap;gap:40px 60px;align-items:flex-end;border-top:1px solid rgba(237,232,223,.14);padding-top:34px">
+    <p style="margin:0;flex:1 1 380px;min-width:0;font-size:19px;line-height:1.62;color:#C9C4BB;max-width:56ch;text-wrap:pretty">Hi! I'm a web developer studying Management Information Systems at Setec Institute, where I also work as IT support and junior developer. I build things end to end — React and clean responsive front-ends on top of Laravel, PHP and Flask back-ends — and I really enjoy the moment a system starts saving someone real time.</p>
+    <div style="display:flex;flex:1 1 260px;min-width:0;flex-direction:column;gap:16px;font-family:'JetBrains Mono',monospace;font-size:12.5px;color:#8A857D">
+      <div style="display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid rgba(237,232,223,.1);padding-bottom:12px"><span style="white-space:nowrap">Projects built</span><span style="color:#EDE8DF">08</span></div>
+      <div style="display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid rgba(237,232,223,.1);padding-bottom:12px"><span style="white-space:nowrap">At Setec since</span><span style="color:#EDE8DF">2023</span></div>
+      <div style="display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid rgba(237,232,223,.1);padding-bottom:12px"><span style="white-space:nowrap">Main stack</span><span style="color:#EDE8DF">Laravel · React · Flask</span></div>
+      <div style="display:flex;gap:12px;margin-top:6px">
+        <a href="https://github.com/Vanchha16" target="_blank" rel="noreferrer" style="flex:1;text-align:center;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:11px 14px;color:#EDE8DF;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase" style-hover="border-color:#FF6B2C;color:#FF6B2C">GitHub</a>
+        <a href="https://t.me/Vanchha16" target="_blank" rel="noreferrer" style="flex:1;text-align:center;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:11px 14px;color:#EDE8DF;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase" style-hover="border-color:#FF6B2C;color:#FF6B2C">Telegram</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div style="position:relative;z-index:2;border-top:1px solid rgba(237,232,223,.12);border-bottom:1px solid rgba(237,232,223,.12);padding:16px 0;overflow:hidden;background:rgba(237,232,223,.02)">
+  <div style="display:flex;width:max-content;animation:marquee 34s linear infinite;font-family:'JetBrains Mono',monospace;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#7E7970">
+    <div style="display:flex;gap:36px;padding-right:36px">
+      <span>HTML</span><span style="color:#FF6B2C">/</span><span>CSS</span><span style="color:#FF6B2C">/</span><span>JavaScript</span><span style="color:#FF6B2C">/</span><span>React</span><span style="color:#FF6B2C">/</span><span>Laravel</span><span style="color:#FF6B2C">/</span><span>PHP</span><span style="color:#FF6B2C">/</span><span>Python</span><span style="color:#FF6B2C">/</span><span>Flask</span><span style="color:#FF6B2C">/</span><span>MySQL</span><span style="color:#FF6B2C">/</span><span>Tailwind</span><span style="color:#FF6B2C">/</span><span>Alpine.js</span><span style="color:#FF6B2C">/</span><span>Bootstrap</span><span style="color:#FF6B2C">/</span><span>jQuery</span><span style="color:#FF6B2C">/</span><span>Git</span><span style="color:#FF6B2C">/</span>
+    </div>
+    <div style="display:flex;gap:36px;padding-right:36px" aria-hidden="true">
+      <span>HTML</span><span style="color:#FF6B2C">/</span><span>CSS</span><span style="color:#FF6B2C">/</span><span>JavaScript</span><span style="color:#FF6B2C">/</span><span>React</span><span style="color:#FF6B2C">/</span><span>Laravel</span><span style="color:#FF6B2C">/</span><span>PHP</span><span style="color:#FF6B2C">/</span><span>Python</span><span style="color:#FF6B2C">/</span><span>Flask</span><span style="color:#FF6B2C">/</span><span>MySQL</span><span style="color:#FF6B2C">/</span><span>Tailwind</span><span style="color:#FF6B2C">/</span><span>Alpine.js</span><span style="color:#FF6B2C">/</span><span>Bootstrap</span><span style="color:#FF6B2C">/</span><span>jQuery</span><span style="color:#FF6B2C">/</span><span>Git</span><span style="color:#FF6B2C">/</span>
+    </div>
+  </div>
+</div>
+
+<section data-reveal-root="1" id="work" data-screen-label="Work" style="position:relative;z-index:2;max-width:1240px;margin:0 auto;padding:clamp(70px,9vw,110px) clamp(18px,5vw,40px) 40px">
+  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:24px;margin-bottom:52px">
+    <h2 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(38px,5.5vw,74px);line-height:1;margin:0">Selected work</h2>
+    <span style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8A857D">2022 — 2026</span>
+  </div>
+
+  <div style="display:flex;flex-direction:column;border-top:1px solid rgba(237,232,223,.14)">
+    <div role="button" tabIndex="0" onClick="{{ open_school }}" style="display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start;padding:30px 16px 30px 8px;border-bottom:1px solid rgba(237,232,223,.14);cursor:pointer;transition:background .2s ease,padding .2s ease" style-hover="background:rgba(255,107,44,.07);padding-left:20px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#FF6B2C;padding-top:8px;flex:0 0 40px">01</span>
+      <div style="flex:1 1 320px;min-width:0">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(26px,3.6vw,34px);line-height:1.1;margin:0 0 10px">School Management System</h3>
+        <p style="margin:0;font-size:15.5px;line-height:1.6;color:#A5A19A;max-width:52ch;text-wrap:pretty">A full-stack system I built while working IT support at Setec. Manages students, teachers and groups, tracks item borrowing and returns with full history and action logs, handles student submissions, and runs in both English and Khmer.</p>
+      </div>
+      <div style="display:flex;flex:1 1 200px;flex-wrap:wrap;gap:8px;padding-top:8px;align-content:flex-start">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">Laravel 12</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">Tailwind</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">Alpine.js</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">MySQL</span>
+      </div>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:20px;color:#FF6B2C;padding-top:6px;text-align:right;flex:0 0 24px">↗</span>
+    </div>
+
+    <div role="button" tabIndex="0" onClick="{{ open_gm }}" style="display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start;padding:30px 16px 30px 8px;border-bottom:1px solid rgba(237,232,223,.14);cursor:pointer;transition:background .2s ease,padding .2s ease" style-hover="background:rgba(255,107,44,.07);padding-left:20px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#FF6B2C;padding-top:8px;flex:0 0 40px">02</span>
+      <div style="flex:1 1 320px;min-width:0">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(26px,3.6vw,34px);line-height:1.1;margin:0 0 10px">GM Store — game shop</h3>
+        <p style="margin:0;font-size:15.5px;line-height:1.6;color:#A5A19A;max-width:52ch;text-wrap:pretty">An online game shop with a product catalogue, cart and order flow, plus an admin side for managing stock and orders.</p>
+      </div>
+      <div style="display:flex;flex:1 1 200px;flex-wrap:wrap;gap:8px;padding-top:8px;align-content:flex-start">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">PHP</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">MySQL</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">JavaScript</span>
+      </div>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:20px;color:#FF6B2C;padding-top:6px;text-align:right;flex:0 0 24px">↗</span>
+    </div>
+
+    <div role="button" tabIndex="0" onClick="{{ open_diamond }}" style="display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start;padding:30px 16px 30px 8px;border-bottom:1px solid rgba(237,232,223,.14);cursor:pointer;transition:background .2s ease,padding .2s ease" style-hover="background:rgba(255,107,44,.07);padding-left:20px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#FF6B2C;padding-top:8px;flex:0 0 40px">03</span>
+      <div style="flex:1 1 320px;min-width:0">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(26px,3.6vw,34px);line-height:1.1;margin:0 0 10px">Diamond top-up website</h3>
+        <p style="margin:0;font-size:15.5px;line-height:1.6;color:#A5A19A;max-width:52ch;text-wrap:pretty">A top-up site where players buy in-game diamonds — package selection, account ID check and an order history view for admins.</p>
+      </div>
+      <div style="display:flex;flex:1 1 200px;flex-wrap:wrap;gap:8px;padding-top:8px;align-content:flex-start">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">Laravel</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">MySQL</span>
+      </div>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:20px;color:#FF6B2C;padding-top:6px;text-align:right;flex:0 0 24px">↗</span>
+    </div>
+
+    <div role="button" tabIndex="0" onClick="{{ open_ai }}" style="display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start;padding:30px 16px 30px 8px;border-bottom:1px solid rgba(237,232,223,.14);cursor:pointer;transition:background .2s ease,padding .2s ease" style-hover="background:rgba(255,107,44,.07);padding-left:20px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#FF6B2C;padding-top:8px;flex:0 0 40px">04</span>
+      <div style="flex:1 1 320px;min-width:0">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(26px,3.6vw,34px);line-height:1.1;margin:0 0 10px">AI trading analysis</h3>
+        <p style="margin:0;font-size:15.5px;line-height:1.6;color:#A5A19A;max-width:52ch;text-wrap:pretty">A web app that reads market data and returns an analysis view — charts, indicators and a plain-language summary of what the numbers suggest.</p>
+      </div>
+      <div style="display:flex;flex:1 1 200px;flex-wrap:wrap;gap:8px;padding-top:8px;align-content:flex-start">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">Python</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">Flask</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">REST API</span>
+      </div>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:20px;color:#FF6B2C;padding-top:6px;text-align:right;flex:0 0 24px">↗</span>
+    </div>
+
+    <div role="button" tabIndex="0" onClick="{{ open_qr }}" style="display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start;padding:30px 16px 30px 8px;border-bottom:1px solid rgba(237,232,223,.14);cursor:pointer;transition:background .2s ease,padding .2s ease" style-hover="background:rgba(255,107,44,.07);padding-left:20px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#FF6B2C;padding-top:8px;flex:0 0 40px">05</span>
+      <div style="flex:1 1 320px;min-width:0">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(26px,3.6vw,34px);line-height:1.1;margin:0 0 10px">QR menu for cafés &amp; clubs</h3>
+        <p style="margin:0;font-size:15.5px;line-height:1.6;color:#A5A19A;max-width:52ch;text-wrap:pretty">Scan a QR code at the table and the menu opens on your phone. Owners update items and prices from a dashboard, no reprinting needed.</p>
+      </div>
+      <div style="display:flex;flex:1 1 200px;flex-wrap:wrap;gap:8px;padding-top:8px;align-content:flex-start">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">Laravel</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">Responsive</span>
+      </div>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:20px;color:#FF6B2C;padding-top:6px;text-align:right;flex:0 0 24px">↗</span>
+    </div>
+
+    <div role="button" tabIndex="0" onClick="{{ open_kid }}" style="display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start;padding:30px 16px 30px 8px;border-bottom:1px solid rgba(237,232,223,.14);cursor:pointer;transition:background .2s ease,padding .2s ease" style-hover="background:rgba(255,107,44,.07);padding-left:20px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#FF6B2C;padding-top:8px;flex:0 0 40px">06</span>
+      <div style="flex:1 1 320px;min-width:0">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(26px,3.6vw,34px);line-height:1.1;margin:0 0 10px">Kid store</h3>
+        <p style="margin:0;font-size:15.5px;line-height:1.6;color:#A5A19A;max-width:52ch;text-wrap:pretty">A full-stack shop for children's products — category browsing, product pages, cart and an admin panel for inventory.</p>
+      </div>
+      <div style="display:flex;flex:1 1 200px;flex-wrap:wrap;gap:8px;padding-top:8px;align-content:flex-start">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">React</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">PHP</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">MySQL</span>
+      </div>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:20px;color:#FF6B2C;padding-top:6px;text-align:right;flex:0 0 24px">↗</span>
+    </div>
+
+    <div role="button" tabIndex="0" onClick="{{ open_flight }}" style="display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start;padding:30px 16px 30px 8px;border-bottom:1px solid rgba(237,232,223,.14);cursor:pointer;transition:background .2s ease,padding .2s ease" style-hover="background:rgba(255,107,44,.07);padding-left:20px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#FF6B2C;padding-top:8px;flex:0 0 40px">07</span>
+      <div style="flex:1 1 320px;min-width:0">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(26px,3.6vw,34px);line-height:1.1;margin:0 0 10px">Flight booking management</h3>
+        <p style="margin:0;font-size:15.5px;line-height:1.6;color:#A5A19A;max-width:52ch;text-wrap:pretty">A team project with my classmates: search flights, book seats and manage passenger records. I worked on the front-end and the booking logic.</p>
+      </div>
+      <div style="display:flex;flex:1 1 200px;flex-wrap:wrap;gap:8px;padding-top:8px;align-content:flex-start">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">Team of 3</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">PHP</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">MySQL</span>
+      </div>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:20px;color:#FF6B2C;padding-top:6px;text-align:right;flex:0 0 24px">↗</span>
+    </div>
+
+    <div role="button" tabIndex="0" onClick="{{ open_crud }}" style="display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start;padding:30px 16px 30px 8px;border-bottom:1px solid rgba(237,232,223,.14);cursor:pointer;transition:background .2s ease,padding .2s ease" style-hover="background:rgba(255,107,44,.07);padding-left:20px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#FF6B2C;padding-top:8px;flex:0 0 40px">08</span>
+      <div style="flex:1 1 320px;min-width:0">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(26px,3.6vw,34px);line-height:1.1;margin:0 0 10px">Online shop CRUD system</h3>
+        <p style="margin:0;font-size:15.5px;line-height:1.6;color:#A5A19A;max-width:52ch;text-wrap:pretty">My first proper database project — a complete create, read, update, delete system for an online shop, written in plain PHP.</p>
+      </div>
+      <div style="display:flex;flex:1 1 200px;flex-wrap:wrap;gap:8px;padding-top:8px;align-content:flex-start">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">PHP</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:5px 11px;color:#C9C4BB">MySQL</span>
+      </div>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:20px;color:#FF6B2C;padding-top:6px;text-align:right;flex:0 0 24px">↗</span>
+    </div>
+  </div>
+
+  <p style="margin:26px 0 0;font-family:'JetBrains Mono',monospace;font-size:12.5px;color:#8A857D">Code and repositories → <a href="https://github.com/Vanchha16" target="_blank" rel="noreferrer">github.com/Vanchha16</a></p>
+</section>
+
+<section id="about" data-screen-label="About" style="position:relative;z-index:2;max-width:1240px;margin:0 auto;padding:clamp(70px,9vw,110px) clamp(18px,5vw,40px)">
+  <div style="display:flex;flex-wrap:wrap;gap:36px 60px;align-items:flex-start;border-top:1px solid rgba(237,232,223,.14);padding-top:40px">
+    <div class="about-media" style="display:flex;flex:1 1 260px;max-width:340px;flex-direction:column;gap:20px;position:sticky;top:110px">
+      <h2 style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#8A857D;margin:0;flex:0 0 auto;height:auto;align-self:flex-start">About me</h2>
+      <div style="position:relative;border-radius:16px;overflow:hidden;border:1px solid rgba(237,232,223,.14);background:#141418;aspect-ratio:4/5;max-width:340px">
+        <img src="assets/vanchha.jpg" alt="Loum Vanchha" style="width:100%;height:100%;object-fit:cover;object-position:50% 22%;display:block" />
+        <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(255,107,44,.14) 0%, rgba(11,11,13,0) 45%, rgba(11,11,13,.85) 100%);pointer-events:none"></div>
+        <div style="position:absolute;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#EDE8DF">
+          <span>Loum Vanchha</span>
+          <span style="color:#FF6B2C">PP / KH</span>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;flex:1 1 380px;min-width:0;flex-direction:column;gap:22px">
+      <p style="margin:0;font-family:'Instrument Serif',serif;font-size:clamp(26px,3.2vw,40px);line-height:1.28;color:#EDE8DF;text-wrap:pretty">I like building the kind of software people at a desk actually use every day — the borrow list, the order page, the menu on the table.</p>
+      <p style="margin:0;font-size:17px;line-height:1.68;color:#A5A19A;max-width:62ch;text-wrap:pretty">I started with HTML and CSS at ETEC, kept going through a Management Information Systems degree at Setec Institute, and along the way turned an IT support job into a chance to ship a real school management system. Most of what I know came from building something, breaking it, and fixing it again.</p>
+      <p style="margin:0;font-size:17px;line-height:1.68;color:#A5A19A;max-width:62ch;text-wrap:pretty">Right now I'm looking for a junior front-end or full-stack role where I can learn from a strong team and take on real responsibility. I'm comfortable in Khmer and English, quick to pick up new tools, and I ask questions early rather than guess.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.06em;white-space:nowrap;flex:0 0 auto;border:1px solid rgba(237,232,223,.18);border-radius:999px;padding:8px 14px;color:#C9C4BB">Effective communication</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.06em;white-space:nowrap;flex:0 0 auto;border:1px solid rgba(237,232,223,.18);border-radius:999px;padding:8px 14px;color:#C9C4BB">Problem-solving</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.06em;white-space:nowrap;flex:0 0 auto;border:1px solid rgba(237,232,223,.18);border-radius:999px;padding:8px 14px;color:#C9C4BB">Adaptability</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.06em;white-space:nowrap;flex:0 0 auto;border:1px solid rgba(237,232,223,.18);border-radius:999px;padding:8px 14px;color:#C9C4BB">Time management</span>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.06em;white-space:nowrap;flex:0 0 auto;border:1px solid rgba(237,232,223,.18);border-radius:999px;padding:8px 14px;color:#C9C4BB">Teamwork</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="skills" data-screen-label="Skills" style="position:relative;z-index:2;max-width:1240px;margin:0 auto;padding:0 clamp(18px,5vw,40px) 110px">
+  <div style="display:flex;flex-wrap:wrap;gap:36px 60px;align-items:flex-start;border-top:1px solid rgba(237,232,223,.14);padding-top:40px">
+    <h2 style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#8A857D;margin:0;flex:0 0 200px">Skills</h2>
+    <div style="display:grid;flex:1 1 380px;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:40px 32px">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:26px;margin:0 0 4px;color:#FF6B2C">Front-end</h3>
+        <span style="font-size:16px;color:#C9C4BB">HTML &amp; semantic markup</span>
+        <span style="font-size:16px;color:#C9C4BB">CSS, Tailwind, Bootstrap</span>
+        <span style="font-size:16px;color:#C9C4BB">JavaScript &amp; jQuery</span>
+        <span style="font-size:16px;color:#C9C4BB">React</span>
+        <span style="font-size:16px;color:#C9C4BB">Responsive web design</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:26px;margin:0 0 4px;color:#FF6B2C">Back-end</h3>
+        <span style="font-size:16px;color:#C9C4BB">PHP</span>
+        <span style="font-size:16px;color:#C9C4BB">Laravel</span>
+        <span style="font-size:16px;color:#C9C4BB">Python &amp; Flask</span>
+        <span style="font-size:16px;color:#C9C4BB">MySQL &amp; schema design</span>
+        <span style="font-size:16px;color:#C9C4BB">REST API integration</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:26px;margin:0 0 4px;color:#FF6B2C">Tools &amp; ways of working</h3>
+        <span style="font-size:16px;color:#C9C4BB">Git &amp; GitHub</span>
+        <span style="font-size:16px;color:#C9C4BB">Alpine.js, Vite</span>
+        <span style="font-size:16px;color:#C9C4BB">Multi-language apps (EN / KH)</span>
+        <span style="font-size:16px;color:#C9C4BB">Performance tuning</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:26px;margin:0 0 4px;color:#FF6B2C">Languages</h3>
+        <span style="font-size:16px;color:#C9C4BB">Khmer — native</span>
+        <span style="font-size:16px;color:#C9C4BB">English — good, working level</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="path" data-screen-label="Experience and education" style="position:relative;z-index:2;max-width:1240px;margin:0 auto;padding:0 clamp(18px,5vw,40px) 110px">
+  <div style="display:flex;flex-wrap:wrap;gap:36px 60px;align-items:flex-start;border-top:1px solid rgba(237,232,223,.14);padding-top:40px">
+    <h2 style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#8A857D;margin:0;flex:0 0 200px">Experience</h2>
+    <div style="flex:1 1 380px;min-width:0">
+      <div style="display:flex;flex-wrap:wrap;gap:8px 28px;padding-bottom:34px">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:#FF6B2C;padding-top:8px;flex:0 0 130px">2024 — Now</span>
+        <div style="flex:1 1 320px;min-width:0">
+          <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(24px,3.4vw,30px);margin:0 0 4px">IT Support Assistant &amp; Junior Web Developer</h3>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:#8A857D;margin-bottom:14px">Setec Institute, Phnom Penh</div>
+          <ul style="margin:0;flex:1 1 320px;min-width:0;padding-left:18px;display:flex;flex-direction:column;gap:9px;color:#A5A19A;font-size:16px;line-height:1.6;max-width:60ch">
+            <li>Built and maintain the institute's school management system, from database schema to the interface staff use daily.</li>
+            <li>Support and improve internal web applications and portals — fixing bugs, adding features, keeping things running.</li>
+            <li>Optimise page performance and integrate APIs between internal tools.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:36px 60px;align-items:flex-start;border-top:1px solid rgba(237,232,223,.14);padding-top:40px;margin-top:20px">
+    <h2 style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#8A857D;margin:0;flex:0 0 200px">Education</h2>
+    <div style="display:flex;flex:1 1 380px;min-width:0;flex-direction:column">
+      <div style="display:flex;flex-wrap:wrap;gap:8px 28px;padding-bottom:26px;border-bottom:1px solid rgba(237,232,223,.1)">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:#FF6B2C;padding-top:6px;flex:0 0 130px">2023 — Now</span>
+        <div style="flex:1 1 320px;min-width:0">
+          <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:26px;margin:0 0 4px">Bachelor's in Management Information Systems</h3>
+          <div style="font-size:15.5px;color:#8A857D">Setec Institute</div>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px 28px;padding:26px 0;border-bottom:1px solid rgba(237,232,223,.1)">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:#FF6B2C;padding-top:6px;flex:0 0 130px">2024</span>
+        <div style="flex:1 1 320px;min-width:0">
+          <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:26px;margin:0 0 4px">Web development certificate</h3>
+          <div style="font-size:15.5px;color:#8A857D">ETEC — HTML, CSS, Bootstrap, JavaScript, jQuery and project work</div>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px 28px;padding-top:26px">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:#FF6B2C;padding-top:6px;flex:0 0 130px">2022</span>
+        <div style="flex:1 1 320px;min-width:0">
+          <h3 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:26px;margin:0 0 4px">High school diploma</h3>
+          <div style="font-size:15.5px;color:#8A857D">Mongkol Borey High School</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <sc-if value="{{ showAchievements }}" hint-placeholder-val="{{ true }}">
+    <div style="display:flex;flex-wrap:wrap;gap:36px 60px;align-items:flex-start;border-top:1px solid rgba(237,232,223,.14);padding-top:40px;margin-top:60px">
+      <h2 style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#8A857D;margin:0;flex:0 0 200px">Achievements</h2>
+      <div style="display:grid;flex:1 1 380px;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:18px">
+        <div style="border:1px solid rgba(237,232,223,.14);border-radius:14px;padding:24px;background:rgba(237,232,223,.03)">
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#FF6B2C;margin-bottom:12px">Shipped</div>
+          <p style="margin:0;font-size:16px;line-height:1.6;color:#C9C4BB">Engineered a full-stack school management system while working as IT support — user management, borrowing and data organisation that simplified daily operations.</p>
+        </div>
+        <div style="border:1px solid rgba(237,232,223,.14);border-radius:14px;padding:24px;background:rgba(237,232,223,.03)">
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#FF6B2C;margin-bottom:12px">Built solo</div>
+          <p style="margin:0;font-size:16px;line-height:1.6;color:#C9C4BB">Designed and built a complete online shop CRUD system in PHP and MySQL, from database tables to the admin screens.</p>
+        </div>
+        <div style="border:1px solid rgba(237,232,223,.14);border-radius:14px;padding:24px;background:rgba(237,232,223,.03)">
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#FF6B2C;margin-bottom:12px">Team work</div>
+          <p style="margin:0;font-size:16px;line-height:1.6;color:#C9C4BB">Delivered a flight booking management system together with classmates, splitting the work across front-end, database and booking logic.</p>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</section>
+
+<section id="contact" data-screen-label="Contact" style="position:relative;z-index:2;border-top:1px solid rgba(237,232,223,.14);background:rgba(237,232,223,.02)">
+  <div style="max-width:1240px;margin:0 auto;padding:clamp(70px,9vw,100px) clamp(18px,5vw,40px) 60px">
+    <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#8A857D;margin-bottom:26px">Let's talk</div>
+    <a href="mailto:loumvanchha@gmail.com" style="font-family:'Instrument Serif',serif;font-size:clamp(24px,6.6vw,92px);line-height:1.02;letter-spacing:-.02em;color:#EDE8DF;display:inline-block;word-break:break-word" style-hover="color:#FF6B2C">loumvanchha@gmail.com</a>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:24px;margin-top:64px;padding-top:28px;border-top:1px solid rgba(237,232,223,.14);font-family:'JetBrains Mono',monospace;font-size:13px">
+      <div style="display:flex;flex-direction:column;gap:8px"><span style="color:#8A857D;font-size:11px;letter-spacing:.14em;text-transform:uppercase">Phone</span><a href="tel:+85569271230" style="color:#EDE8DF" style-hover="color:#FF6B2C">+855 69 271 230</a></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><span style="color:#8A857D;font-size:11px;letter-spacing:.14em;text-transform:uppercase">Telegram</span><a href="https://t.me/Vanchha16" target="_blank" rel="noreferrer" style="color:#EDE8DF" style-hover="color:#FF6B2C">@Vanchha16</a></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><span style="color:#8A857D;font-size:11px;letter-spacing:.14em;text-transform:uppercase">GitHub</span><a href="https://github.com/Vanchha16" target="_blank" rel="noreferrer" style="color:#EDE8DF" style-hover="color:#FF6B2C">github.com/Vanchha16</a></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><span style="color:#8A857D;font-size:11px;letter-spacing:.14em;text-transform:uppercase">Based in</span><span style="color:#EDE8DF">Phnom Penh, KH</span></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><span style="color:#8A857D;font-size:11px;letter-spacing:.14em;text-transform:uppercase">CV</span><a href="uploads/LoumVanchha.pdf" download="" style="color:#EDE8DF" style-hover="color:#FF6B2C">Download PDF ↓</a></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-top:70px;font-family:'JetBrains Mono',monospace;font-size:11.5px;color:#6E6A63">
+      <span>© 2026 Loum Vanchha</span>
+      <span>Designed &amp; built in Phnom Penh</span>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<sc-if value="{{ isOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position:fixed;inset:0;z-index:40;background:#0B0B0D;overflow-y:auto">
+  <div style="position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px clamp(18px,5vw,40px);background:rgba(11,11,13,.85);backdrop-filter:blur(14px);border-bottom:1px solid rgba(237,232,223,.09)">
+    <div role="button" tabIndex="0" onClick="{{ close }}" style="display:inline-flex;align-items:center;gap:10px;cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:#A5A19A" style-hover="color:#FF6B2C">← Back to work</div>
+    <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:#6E6A63">Loum Vanchha</span>
+  </div>
+  <div style="max-width:1000px;margin:0 auto;padding:clamp(40px,7vw,80px) clamp(18px,5vw,40px) 110px;animation:caseIn .5s cubic-bezier(.22,.7,.3,1) both">
+
+    <sc-if value="{{ is_school }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Case: School Management System">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#FF6B2C;margin-bottom:18px">01 — Setec Institute · 2024 → now</div>
+        <h2 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(36px,6.5vw,68px);line-height:1.02;margin:0 0 26px">School Management System</h2>
+        <p style="margin:0 0 16px;font-size:19px;line-height:1.65;color:#C9C4BB;max-width:64ch;text-wrap:pretty">A full-stack system I built while working IT support at Setec. It manages students, teachers and groups, tracks item borrowing and returns with full history and action logs, handles student submissions, and runs in both English and Khmer.</p>
+        <p style="margin:0 0 30px;font-size:17px;line-height:1.65;color:#8A857D;max-width:64ch">My role: sole developer — database schema, back-end and the interface staff use every day.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:44px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">Laravel 12</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">Tailwind</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">Alpine.js</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">MySQL</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">EN / KH</span>
+        </div>
+        <a href="https://github.com/School-Management-Develop/school-management" target="_blank" rel="noreferrer" style="font-family:'JetBrains Mono',monospace;font-size:13px">View the code on GitHub ↗</a>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ is_gm }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Case: GM Store">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#FF6B2C;margin-bottom:18px">02 — Personal project</div>
+        <h2 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(36px,6.5vw,68px);line-height:1.02;margin:0 0 26px">GM Store — game shop</h2>
+        <p style="margin:0 0 30px;font-size:19px;line-height:1.65;color:#C9C4BB;max-width:64ch;text-wrap:pretty">An online game shop with a product catalogue, cart and order flow, plus an admin side for managing stock and orders.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:44px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">PHP</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">MySQL</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">JavaScript</span>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ is_diamond }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Case: Diamond top-up">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#FF6B2C;margin-bottom:18px">03 — Personal project</div>
+        <h2 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(36px,6.5vw,68px);line-height:1.02;margin:0 0 26px">Diamond top-up website</h2>
+        <p style="margin:0 0 30px;font-size:19px;line-height:1.65;color:#C9C4BB;max-width:64ch;text-wrap:pretty">A top-up site where players buy in-game diamonds — package selection, account ID check and an order history view for admins.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:44px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">Laravel</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">MySQL</span>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ is_ai }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Case: AI trading analysis">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#FF6B2C;margin-bottom:18px">04 — Personal project</div>
+        <h2 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(36px,6.5vw,68px);line-height:1.02;margin:0 0 26px">AI trading analysis</h2>
+        <p style="margin:0 0 30px;font-size:19px;line-height:1.65;color:#C9C4BB;max-width:64ch;text-wrap:pretty">A web app that reads market data and returns an analysis view — charts, indicators and a plain-language summary of what the numbers suggest.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:44px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">Python</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">Flask</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">REST API</span>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ is_qr }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Case: QR menu">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#FF6B2C;margin-bottom:18px">05 — Personal project</div>
+        <h2 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(36px,6.5vw,68px);line-height:1.02;margin:0 0 26px">QR menu for cafés &amp; clubs</h2>
+        <p style="margin:0 0 30px;font-size:19px;line-height:1.65;color:#C9C4BB;max-width:64ch;text-wrap:pretty">Scan a QR code at the table and the menu opens on your phone. Owners update items and prices from a dashboard, so nothing has to be reprinted.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:44px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">Laravel</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">Mobile-first</span>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ is_kid }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Case: Kid store">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#FF6B2C;margin-bottom:18px">06 — Personal project</div>
+        <h2 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(36px,6.5vw,68px);line-height:1.02;margin:0 0 26px">Kid store</h2>
+        <p style="margin:0 0 30px;font-size:19px;line-height:1.65;color:#C9C4BB;max-width:64ch;text-wrap:pretty">A full-stack shop for children's products — category browsing, product pages, cart and an admin panel for inventory.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:44px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">React</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">PHP</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">MySQL</span>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ is_flight }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Case: Flight booking">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#FF6B2C;margin-bottom:18px">07 — Team project, Setec Institute</div>
+        <h2 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(36px,6.5vw,68px);line-height:1.02;margin:0 0 26px">Flight booking management</h2>
+        <p style="margin:0 0 16px;font-size:19px;line-height:1.65;color:#C9C4BB;max-width:64ch;text-wrap:pretty">A team project with my classmates: search flights, book seats and manage passenger records.</p>
+        <p style="margin:0 0 30px;font-size:17px;line-height:1.65;color:#8A857D;max-width:64ch">My role: front-end and the booking logic.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:44px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">PHP</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">MySQL</span>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ is_crud }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Case: Online shop CRUD">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#FF6B2C;margin-bottom:18px">08 — Coursework</div>
+        <h2 style="font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(36px,6.5vw,68px);line-height:1.02;margin:0 0 26px">Online shop CRUD system</h2>
+        <p style="margin:0 0 30px;font-size:19px;line-height:1.65;color:#C9C4BB;max-width:64ch;text-wrap:pretty">My first proper database project — a complete create, read, update, delete system for an online shop, written in plain PHP.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:44px">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">PHP</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:11.5px;white-space:nowrap;border:1px solid rgba(237,232,223,.22);border-radius:999px;padding:7px 13px;color:#C9C4BB">MySQL</span>
+        </div>
+      </div>
+    </sc-if>
+
+  </div>
+</div>
+</sc-if></x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;roleTitle&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;Full stack developer&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Content&quot;},&quot;showAchievements&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Content&quot;}}">
+class Component extends DCLogic {
+  state = { open: null };
+  componentDidMount() {
+    this._esc = (e) => { if (e.key === "Escape" && this.state.open) this.setState({ open: null }); };
+    window.addEventListener("keydown", this._esc);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!("IntersectionObserver" in window)) return;
+    const sel = "#work > div > *, #about > div, #skills > div, #path > div, #contact > div > *";
+    const els = Array.from(document.querySelectorAll(sel));
+    if (!els.length) return;
+    els.forEach((el) => {
+      el.style.opacity = "0";
+      el.style.transform = "translateY(22px)";
+      el.style.transition = "opacity .7s cubic-bezier(.22,.7,.3,1), transform .7s cubic-bezier(.22,.7,.3,1)";
+    });
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (!e.isIntersecting) return;
+        const i = Number(e.target.dataset.revealIndex || 0);
+        e.target.style.transitionDelay = Math.min(i, 5) * 70 + "ms";
+        e.target.style.opacity = "1";
+        e.target.style.transform = "none";
+        io.unobserve(e.target);
+      });
+    }, { rootMargin: "0px 0px -12% 0px", threshold: 0.05 });
+    els.forEach((el) => {
+      const sibs = Array.from(el.parentElement.children);
+      el.dataset.revealIndex = String(sibs.indexOf(el));
+      io.observe(el);
+    });
+    this._io = io;
+  }
+  componentWillUnmount() {
+    if (this._io) this._io.disconnect();
+    if (this._esc) window.removeEventListener("keydown", this._esc);
+    document.body.style.overflow = "";
+  }
+  componentDidUpdate() {
+    document.body.style.overflow = this.state.open ? "hidden" : "";
+  }
+  renderVals() {
+    const keys = ["school","gm","diamond","ai","qr","kid","flight","crud"];
+    const v = {
+      isOpen: !!this.state.open,
+      close: () => this.setState({ open: null }),
+    };
+    keys.forEach((k) => {
+      v["is_" + k] = this.state.open === k;
+      v["open_" + k] = () => {
+        this.setState({ open: k });
+        window.scrollTo({ top: window.scrollY });
+      };
+    });
+    return Object.assign(v, {
+      roleTitle: this.props.roleTitle ?? "Full stack developer",
+      showAchievements: this.props.showAchievements ?? true,
+    });
+  }
+}
+</script>
+<script>
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".nav-links a")) return;
+  const box = document.getElementById("nav-open");
+  if (box) box.checked = false;
+});
+</script>
+</body>
+</html>
