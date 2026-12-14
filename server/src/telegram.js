@@ -3,11 +3,14 @@
 
 import { ingestAlert } from './alerts.js';
 import { renderView, parseView } from './telegramMenu.js';
+import { pdfText, withFileRef, MAX_PDF_BYTES } from './receipt.js';
+import { parseQuickAdd, quickCategory } from './quickAdd.js';
 import { localNow } from './time.js';
-import { fmt } from './format.js';
+import { fmt, signed } from './format.js';
 
 const HELP = [
-  'Forward your ABA or ACLEDA payment alerts here and I will log them.',
+  'Type a payment to add it: "2.5 coffee", "15000 lunch" (riel), "+300 salary" (money in).',
+  'Forward your bank alerts, or share a receipt PDF from your bank app, and I will log them.',
   'Anything I cannot read waits in Review in the app.',
   '',
   'Use the buttons on the menu message. Send /start or /menu to bring it back.',
@@ -96,6 +99,7 @@ export class TelegramBot {
     const chatId = String(q.message?.chat?.id ?? '');
     await this.api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
     if (!this.chatIds.includes(chatId) || !q.message) return;
+    if (String(q.data).startsWith('u:')) return this.undoQuickAdd(chatId, q.message.message_id, String(q.data).slice(2));
     const { text, reply_markup } = await renderView(this.repo, parseView(q.data), localNow(this.tz));
     try {
       await this.api('editMessageText', { chat_id: chatId, message_id: q.message.message_id, text, reply_markup, disable_web_page_preview: true });
@@ -119,6 +123,11 @@ export class TelegramBot {
       }
       return;
     }
+    const doc = msg.document;
+    if (doc && (doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name || ''))) return this.handlePdf(msg, chatId);
+    if (msg.photo || doc?.mime_type?.startsWith('image/')) {
+      return this.send('I can\'t read pictures yet. In your bank app tap Share and send the receipt as a PDF, or forward the alert message.', chatId);
+    }
     if (!text) return;
 
     const cmd = commandOf(text);
@@ -135,9 +144,59 @@ export class TelegramBot {
       return this.openMenu(chatId, COMMAND_VIEWS[cmd] || 'home', { dropKeyboard: cmd === 'start' || legacyTap });
     }
 
+    // "2.5 coffee", "15000 lunch", "+300 salary": a payment typed by hand.
+    const quick = !msg.forward_origin && !msg.forward_date && parseQuickAdd(text);
+    if (quick) return this.quickAdd(quick, chatId);
+
     // Forwarded messages keep their original send time; use it when the alert has no date of its own.
     const origSec = msg.forward_origin?.date || msg.forward_date || msg.date;
     const result = await ingestAlert(this.repo, { text, channel: 'telegram', receivedAt: new Date(origSec * 1000), tz: this.tz });
+    return this.send(replyFor(result), chatId);
+  }
+
+  async quickAdd({ type, amount, cur, note }, chatId) {
+    const cat = await quickCategory({ type, note });
+    const now = localNow(this.tz);
+    let entry;
+    try {
+      entry = await this.repo.createEntry({ type, amount, cur, cat, note, date: now.date, time: now.time });
+    } catch (e) {
+      return this.send(`I couldn't add that: ${e.message}`, chatId);
+    }
+    if (!entry) return this.send('That amount is too small to add.', chatId);
+    const money = signed(type === 'in' ? entry.amount : -entry.amount, cur);
+    return this.send(`✅ Added ${money} · ${cat}${note ? `\n📝 ${note}` : ''}\n🕒 Today ${now.time}`, chatId, {
+      reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: `u:${entry.id}` }]] },
+    });
+  }
+
+  async undoQuickAdd(chatId, messageId, id) {
+    const entry = await this.repo.getEntry(id);
+    if (entry && entry.source === 'manual') await this.repo.deleteEntry(id);
+    const text = entry
+      ? `↩️ Removed ${signed(entry.type === 'in' ? entry.amount : -entry.amount, entry.cur)} · ${entry.cat}`
+      : '↩️ Already removed.';
+    await this.api('editMessageText', { chat_id: chatId, message_id: messageId, text }).catch(() => {});
+  }
+
+  /** A receipt PDF shared from a bank app: read its text and log it like a forwarded alert. */
+  async handlePdf(msg, chatId) {
+    const doc = msg.document;
+    if (doc.file_size > MAX_PDF_BYTES) return this.send('That PDF is too big for a receipt (over 5 MB).', chatId);
+    let text;
+    try {
+      const file = await this.api('getFile', { file_id: doc.file_id });
+      const res = await this.fetch(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`, { signal: this.abort?.signal });
+      if (!res.ok) throw new Error(`download failed (${res.status})`);
+      text = await pdfText(await res.arrayBuffer());
+    } catch (e) {
+      this.log.error('Telegram PDF:', e.message);
+      return this.send('I couldn\'t open that PDF. Try sharing the receipt again.', chatId);
+    }
+    if (!text) return this.send('That PDF has no readable text (it looks like a scanned picture), so I can\'t log it.', chatId);
+    const full = [msg.caption, withFileRef(text, doc.file_name)].filter(Boolean).join('\n');
+    const sentAt = msg.forward_origin?.date || msg.forward_date || msg.date;
+    const result = await ingestAlert(this.repo, { text: full, channel: 'telegram', receivedAt: new Date(sentAt * 1000), tz: this.tz });
     return this.send(replyFor(result), chatId);
   }
 

@@ -1,5 +1,6 @@
 {
   "imports": {
-    "express": "npm:express@4.22.3"
+    "express": "npm:express@4.22.3",
+    "unpdf": "npm:unpdf@3.1.0"
   }
 }

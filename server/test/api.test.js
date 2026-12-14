@@ -13,9 +13,15 @@ const TZ = 'Asia/Phnom_Penh';
 const TOKEN = 'test-access-code-123';
 let db, repo, server, base, sent, calls = [], bot, nextId = 100, editError = null;
 
-const fakeFetch = async (url, init) => {
+const fakeFiles = {};
+const fakeFetch = async (url, init = {}) => {
   const method = url.split('/').pop();
+  if (url.includes('/file/bot')) {
+    const bytes = fakeFiles[method];
+    return { ok: !!bytes, status: bytes ? 200 : 404, arrayBuffer: async () => bytes.slice(0) };
+  }
   const body = JSON.parse(init.body);
+  if (method === 'getFile') return { json: async () => ({ ok: true, result: { file_path: body.file_id } }) };
   calls.push({ method, body });
   if (method === 'sendMessage') { sent.push(body); return { json: async () => ({ ok: true, result: { message_id: ++nextId } }) }; }
   if (method === 'editMessageText' && editError) return { json: async () => ({ ok: false, description: editError }) };
@@ -278,6 +284,55 @@ test('Telegram menu: one message with buttons, taps edit it in place, a new menu
   await open.handleUpdate(msg(555, '/start', 1));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].reply_markup, undefined);
+});
+
+test('Telegram: a receipt PDF shared from a bank app is read and logged once', async () => {
+  const fs = await import('node:fs');
+  fakeFiles['receipt.pdf'] = new Uint8Array(fs.readFileSync(new URL('./fixtures/receipt.pdf', import.meta.url))).buffer;
+  sent = [];
+  const pdf = (id) => ({ update_id: 3, message: { message_id: id, chat: { id: 111 }, date: Math.floor(Date.now() / 1000),
+    document: { file_id: 'receipt.pdf', file_name: 'Transaction Detail-000234726348FLYK.pdf', mime_type: 'application/pdf', file_size: 900 } } });
+  await bot.handleUpdate(pdf(20));
+  assert.match(sent[0].text, /^Logged money out: −\$1\.00/);
+  assert.match(sent[0].text, /LOUM VANCHHA/);
+  assert.match(sent[0].text, /2026-12-14 16:35/);
+  await bot.handleUpdate(pdf(21));
+  assert.equal(sent[1].text, 'Already logged this one.');
+  // A missing file, a picture, and a stranger's PDF.
+  await bot.handleUpdate({ update_id: 4, message: { message_id: 22, chat: { id: 111 }, date: 1, document: { file_id: 'gone.pdf', mime_type: 'application/pdf', file_size: 10 } } });
+  assert.match(sent[2].text, /couldn't open that PDF/);
+  await bot.handleUpdate({ update_id: 5, message: { message_id: 23, chat: { id: 111 }, date: 1, photo: [{ file_id: 'x' }] } });
+  assert.match(sent[3].text, /can't read pictures/);
+  await bot.handleUpdate({ update_id: 6, message: { message_id: 24, chat: { id: 999 }, date: 1, document: { file_id: 'receipt.pdf', mime_type: 'application/pdf', file_size: 900 } } });
+  assert.equal(sent.length, 4);
+});
+
+test('Telegram quick add: "2.5 coffee" adds a payment, Undo removes it; alerts are not mistaken for it', async () => {
+  const { parseQuickAdd } = await import('../src/quickAdd.js');
+  assert.deepEqual(parseQuickAdd('2.5 coffee'), { type: 'out', amount: 2.5, cur: 'USD', note: 'coffee' });
+  assert.deepEqual(parseQuickAdd('15000 lunch'), { type: 'out', amount: 15000, cur: 'KHR', note: 'lunch' });
+  assert.deepEqual(parseQuickAdd('+300 salary'), { type: 'in', amount: 300, cur: 'USD', note: 'salary' });
+  assert.deepEqual(parseQuickAdd('12,000៛ market'), { type: 'out', amount: 12000, cur: 'KHR', note: 'market' });
+  assert.equal(parseQuickAdd('$9.00 paid by X Y (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 4242'), null);
+  assert.equal(parseQuickAdd('hello'), null);
+
+  sent = []; calls = [];
+  const today = localNow(TZ).date;
+  const msg = (text, id) => ({ update_id: 7, message: { message_id: id, chat: { id: 111 }, date: Math.floor(Date.now() / 1000), text } });
+  await bot.handleUpdate(msg('15000 lunch', 30));
+  assert.match(sent[0].text, /^✅ Added −15,000 ៛ · Food/);
+  const undo = sent[0].reply_markup.inline_keyboard[0][0];
+  assert.equal(undo.text, '↩️ Undo');
+  const id = undo.callback_data.slice(2);
+  const entry = await repo.getEntry(id);
+  assert.deepEqual([entry.type, entry.amount, entry.cur, entry.cat, entry.note, entry.date, entry.source], ['out', 15000, 'KHR', 'Food', 'lunch', today, 'manual']);
+
+  await bot.handleUpdate({ update_id: 8, callback_query: { id: 'q', data: undo.callback_data, message: { message_id: nextId, chat: { id: 111 } } } });
+  assert.ok(!(await repo.getEntry(id)));
+  assert.match(calls.filter((c) => c.method === 'editMessageText').at(-1).body.text, /^↩️ Removed −15,000 ៛ · Food/);
+
+  await bot.handleUpdate(msg('+300 salary', 31));
+  assert.match(sent[1].text, /^✅ Added \+\$300\.00 · Salary/);
 });
 
 test('loans: lend, partial and full payback, money logged, delete cleans up', async () => {
