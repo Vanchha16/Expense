@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, HandCoins, Home, KeyRound, List, Plus, Settings, Zap } from 'lucide-react';
+import { BarChart3, HandCoins, Home, KeyRound, List, Mic, Plus, Settings, Zap } from 'lucide-react';
 import { api, getCode, setCode, ApiError, PREVIEW } from './api.js';
 import { fmt, longDate } from './lib.js';
 import { EntryDetail } from './detail.jsx';
@@ -7,6 +7,7 @@ import { Sheet, Toast } from './components.jsx';
 import { EntryForm, RepeatForm } from './forms.jsx';
 import { HomeScreen, HistoryScreen, StatsScreen, AutoScreen, SettingsScreen } from './screens.jsx';
 import { LoansScreen, LoanForm, LoanDetail } from './loans.jsx';
+import { MeetingsScreen } from './meetings.jsx';
 
 const TABS = [
   { id: 'home', label: 'Home', icon: Home, title: 'Today' },
@@ -16,7 +17,8 @@ const TABS = [
   { id: 'auto', label: 'Automations', icon: Zap, title: 'Automations' },
 ];
 // Settings opens from the gear button in the header, not the bottom bar.
-const PAGES = [...TABS, { id: 'settings', title: 'Settings' }];
+// Meetings (Khmer and English transcriber) opens from the mic button; it needs the server, so not in the preview build.
+const PAGES = [...TABS, { id: 'meetings', title: 'Meetings' }, { id: 'settings', title: 'Settings' }];
 
 // What the reader found in an alert, with gaps marked.
 function ReadOut({ p }) {
@@ -195,7 +197,10 @@ export default function App() {
       <div className="app">
         <header className="top">
           <div>{tab === 'home' && <p className="sub">{longDate(meta.today)}</p>}<h1>{T.title}</h1></div>
-          {tab !== 'settings' && <button type="button" className="icon-btn" aria-label="Settings" onClick={() => setTab('settings')}><Settings size={20} /></button>}
+          <div className="top-btns">
+            {!PREVIEW && tab !== 'meetings' && <button type="button" className="icon-btn" aria-label="Meetings" onClick={() => setTab('meetings')}><Mic size={20} /></button>}
+            {tab !== 'settings' && <button type="button" className="icon-btn" aria-label="Settings" onClick={() => setTab('settings')}><Settings size={20} /></button>}
+          </div>
         </header>
         <main>
           {tab === 'home' && <HomeScreen meta={meta} monthEntries={monthEntries} version={version} onOpen={openEntry} onAdd={addEntry}
@@ -206,6 +211,7 @@ export default function App() {
           {tab === 'stats' && <StatsScreen meta={meta} month={month} setMonth={setMonth} entries={selEntries} />}
           {tab === 'auto' && <AutoScreen meta={meta} version={version} view={autoView} setView={setAutoView} onOpen={openEntry} onChanged={refresh} toast={showToast}
             onReview={(a) => setSheet({ kind: 'alert', alert: a })} onEditRepeat={(r) => setSheet({ kind: 'repeat', item: r })} />}
+          {tab === 'meetings' && !PREVIEW && <MeetingsScreen toast={showToast} />}
           {tab === 'settings' && <SettingsScreen meta={meta} month={month} onChanged={refresh} toast={showToast}
             signOut={() => { setCode(''); setMeta(null); setNeedLogin(true); }} />}
         </main>

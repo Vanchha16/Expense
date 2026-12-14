@@ -7,7 +7,9 @@ COPY web/ ./
 RUN npm run build
 
 FROM node:22-alpine
-ENV NODE_ENV=production DB_PATH=/data/money.db
+ENV NODE_ENV=production DB_PATH=/data/money.db AUDIO_DIR=/data/audio
+# ffmpeg converts uploaded meeting recordings to WAV for transcription.
+RUN apk add --no-cache ffmpeg
 WORKDIR /app/server
 COPY server/package*.json ./
 RUN npm ci --omit=dev

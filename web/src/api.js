@@ -47,3 +47,18 @@ export async function saveText(filename, text, { json = false } = {}) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   return 'saved';
 }
+
+/** For non-JSON requests (raw audio upload, file downloads) that still need the access code. */
+export async function apiRaw(method, path, body, headers = {}) {
+  let res;
+  try {
+    res = await fetch(BASE + '/api' + path, { method, headers: { authorization: `Bearer ${getCode()}`, ...headers }, body });
+  } catch {
+    throw new ApiError('Cannot reach the server. Check your connection.', 0);
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(data?.error || `Request failed (${res.status})`, res.status);
+  }
+  return res;
+}
