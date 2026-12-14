@@ -4,6 +4,7 @@ import {
   Landmark, LogOut, Plus, Repeat, Search, Send, Smartphone, TrendingDown, TrendingUp,
 } from 'lucide-react';
 import { api, saveText } from './api.js';
+import { BackupControls } from './backup.jsx';
 import { fmt, signed, sums, usedCurs, CURS, longDate, monthName, parseYmd, shiftMonth, toCsv, describeRepeat, dayName } from './lib.js';
 import { LoansHomeCard } from './loans.jsx';
 import { MorningReport } from './report.jsx';
@@ -429,6 +430,11 @@ export function SettingsScreen({ meta, month, onChanged, toast, signOut }) {
         <button type="button" className="btn block" onClick={doExport} disabled={exportReq.busy}><Download size={18} />{meta.preview ? 'Save CSV' : 'Download CSV'}</button>
         <p className="muted small" style={{ margin: '8px 0 0' }}>Includes time, source, bank and transaction ID. Opens in Excel or Google Sheets.</p>
       </div>
+
+      <BackupControls meta={meta} toast={toast} onRestored={(settings) => {
+        setRate(settings.rate || '');
+        onChanged();
+      }} />
 
       <h2>{meta.preview ? 'About this preview' : 'This device'}</h2>
       {meta.preview ? (

@@ -38,7 +38,9 @@ To run as one process, run `npm run build` in `web/`. The API then serves the bu
 
 With Docker: copy `server/.env.example` to `.env` in the project root, set `APP_TOKEN`, then run `docker compose up --build`. The database file is kept in a Docker volume called `data`.
 
-**Backups:** copy `money.db` somewhere safe. With the app running, use `sqlite3 data/money.db ".backup backup.db"`, or stop the app and copy the file.
+Download a JSON backup with **Settings → Back up**. To move data from the preview, download the backup from the preview that can open your saved data, then choose **Settings → Restore backup** in the server app. Select the file and confirm **Replace data**. The restore replaces existing tracker data and user settings, so export a backup from the destination first if you need to keep it. The JSON includes entries, bank alerts, repeat payments, loans and paybacks, and app preferences. Server credentials stay in the server environment.
+
+For a database-level backup, use `sqlite3 data/money.db ".backup backup.db"` with the app running, or stop the app and copy `money.db`.
 
 ## Configuration
 

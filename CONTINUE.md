@@ -12,7 +12,7 @@ Upload `money-tracker.zip` (or connect the GitHub repo, once it exists) and past
 > This is my money in/out tracker (React + Vite web app, Node.js + Express API, SQLite, Telegram bot).
 > Unzip it and read `CONTINUE.md`, then `README.md`. Run the server tests (`cd server && npm install && npm test`, all should pass) and build the web app (`cd web && npm install && npm run build`) to check everything works before changing anything.
 > Rules: keep bank details and bot tokens in environment variables, never in code or chat. Ask me before deploying anywhere or connecting to any real account.
-> Next I want: **(write what you want here, for example "Back up and Restore buttons" from the list in CONTINUE.md section 6)**.
+> Next I want: **(write what you want here, for example "Monthly budgets" from the list in CONTINUE.md section 6)**.
 > When you finish, give me the updated project as a zip, and update CONTINUE.md.
 
 Best option: put the code on GitHub first (section 7). Then any Claude Code session, on any account, can open the repo directly and push its changes, with no zip files to pass around.
@@ -94,18 +94,17 @@ docker compose up --build                     # or run everything with Docker
 - [x] Docker image checked the way Railway runs it (volume owned by root, Railway's own `PORT`): the app runs as a non-root user and data survives a restart.
 - [ ] **Code is not on GitHub yet.** Next step: you create an empty **private** repo `money-tracker` and the code gets pushed (section 7).
 - [ ] **Not deployed yet.** Plan: Railway (follow `DEPLOY-RAILWAY.md`). Needs a Telegram bot from @BotFather. Its token goes only into Railway Variables.
-- [ ] Data typed into the phone preview does **not** move to the server. The server starts empty.
+- [x] **Backup and restore** in Settings moves preview data to the server. Download a JSON backup from the updated preview, then restore it in server Settings. Restoring replaces the existing tracker data and preferences.
 
 ## 6. Ideas for next (in suggested order)
 
-1. **Back up and Restore buttons** in Settings: one JSON file with everything. This also moves preview data onto the server.
-2. **Tune the alert reader with real alerts.** The ABA and ACLEDA formats were guessed from made-up examples. Paste 3–5 real alerts (with account numbers and names changed) and add them to `server/test/bankAlert.test.js`.
-3. **Weekly backup to Telegram:** the bot sends the database file every Sunday.
-4. **Monthly budgets** per category, with a warning in the daily report.
-5. **Month-end report** on the 1st.
-6. **Quick add from Telegram:** messages like `coffee 2.5` or `grab 15000r` become entries.
-7. **Loan reminders** on the pay-back date.
-8. Retake `screenshots/`: they still show the old purple colours and no Loans tab.
+1. **Tune the alert reader with real alerts.** The ABA and ACLEDA formats were guessed from made-up examples. Paste 3–5 real alerts (with account numbers and names changed) and add them to `server/test/bankAlert.test.js`.
+2. **Weekly backup to Telegram:** the bot sends the database file every Sunday.
+3. **Monthly budgets** per category, with a warning in the daily report.
+4. **Month-end report** on the 1st.
+5. **Quick add from Telegram:** messages like `coffee 2.5` or `grab 15000r` become entries.
+6. **Loan reminders** on the pay-back date.
+7. Retake `screenshots/`: they still show the old purple colours and no Loans tab.
 
 ## 7. Put the code on GitHub (recommended before switching)
 

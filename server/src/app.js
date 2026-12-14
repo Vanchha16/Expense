@@ -9,6 +9,7 @@ import { buildDailySummary, reportDay } from './summary.js';
 import { listLoans, createLoan, updateLoan, deleteLoan, addPayment, deletePayment, withStatus } from './loans.js';
 import { CATEGORIES } from './categorize.js';
 import { localNow, isYmd, monthRange } from './time.js';
+import { BACKUP_LIMIT, readBackup } from './backup.js';
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const sameSecret = (a, b) => !!a && !!b && crypto.timingSafeEqual(sha(a), sha(b));
@@ -16,7 +17,6 @@ const sameSecret = (a, b) => !!a && !!b && crypto.timingSafeEqual(sha(a), sha(b)
 export function createApp({ repo, config, bot = null, scheduler = null, webDist = null }) {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '100kb' }));
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' });
     if (config.corsOrigin) {
@@ -33,6 +33,13 @@ export function createApp({ repo, config, bot = null, scheduler = null, webDist 
   };
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
   const today = () => localNow(config.tz).date;
+
+  // Accept larger JSON only for authenticated restores.
+  app.post('/api/backup/restore', requireApp, express.json({ limit: BACKUP_LIMIT }), wrap(async (req, res) => {
+    const restored = await repo.restoreBackup(readBackup(req.body));
+    res.set('Cache-Control', 'no-store').json(restored);
+  }));
+  app.use(express.json({ limit: '100kb' }));
 
   app.get('/api/health', (req, res) => res.json({ ok: true }));
 
@@ -60,6 +67,10 @@ export function createApp({ repo, config, bot = null, scheduler = null, webDist 
 
   const api = express.Router();
   api.use(requireApp);
+
+  api.get('/backup', wrap(async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await repo.exportBackup());
+  }));
 
   api.get('/meta', wrap(async (req, res) => {
     const [settings, pendingAlerts] = await Promise.all([repo.getSettings(), repo.countPendingAlerts()]);
@@ -190,6 +201,7 @@ export function createApp({ repo, config, bot = null, scheduler = null, webDist 
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
     if (err instanceof ValidationError) return res.status(400).json({ error: err.message });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'The JSON file is too large' });
     console.error(err);
     res.status(500).json({ error: 'Something went wrong on the server' });
   });

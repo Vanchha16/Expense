@@ -1,0 +1,20 @@
+$kind: http-request
+name: Export a backup
+method: GET
+url: '{{base_url}}/api/backup'
+order: 1000
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Exports a private version 1 backup', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');
+        const backup = pm.response.json();
+        pm.expect(backup).to.include({ format: 'money-tracker', version: 1 });
+        for (const key of ['entries', 'alerts', 'recurring', 'loans']) {
+          pm.expect(backup[key]).to.be.an('array');
+        }
+        pm.expect(backup.settings).not.to.have.property('lastSummaryDate');
+        pm.collectionVariables.set('snapshot', JSON.stringify(backup));
+      });
+    language: text/javascript
