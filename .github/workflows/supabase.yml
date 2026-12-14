@@ -1,0 +1,37 @@
+name: Supabase checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  supabase:
+    name: Supabase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+
+      - name: Type-check the Expense Edge Function
+        run: deno check --config supabase/functions/expense-api/deno.json --no-lock supabase/functions/expense-api/index.ts
+
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '3.6.0'
+
+      - name: Start a fresh Supabase database and apply migrations
+        run: supabase db start
+
+      - name: Verify account and backup isolation
+        run: supabase db query --file supabase/checks/expense_accounts.sql
