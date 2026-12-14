@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { isHm } from './time.js';
 import { ValidationError, cleanEntry, roundAmount } from './model.js';
 import { backupCounts, makeBackup } from './backup.js';
+import { sqliteDriver } from './database-driver.js';
 
 export { ValidationError, cleanEntry, roundAmount };
 
@@ -37,41 +38,38 @@ const mapLoan = (r, pays) => ({
   entryId: r.entry_id, createdAt: r.created_at, payments: pays.map(mapPayment),
 });
 
-// node:sqlite does not accept undefined or booleans as parameters.
-const bind = (params = []) => params.map((v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v));
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
-const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+
+async function insertBackupRows(connection, table, columns, rows) {
+  if (!rows.length) return;
+  const rowSize = rows[0].length;
+  const batchSize = Math.floor(900 / rowSize);
+  const row = `(${Array(rowSize).fill('?').join(',')})`;
+  for (let start = 0; start < rows.length; start += batchSize) {
+    const batch = rows.slice(start, start + batchSize);
+    await connection.execute(`INSERT INTO ${table} (${columns}) VALUES ${batch.map(() => row).join(',')}`, batch.flat());
+  }
+}
 
 export function createRepo(db) {
-  const cache = new Map();
-  const stmt = (sql) => { let s = cache.get(sql); if (!s) { s = db.prepare(sql); cache.set(sql, s); } return s; };
-  const q = (sql, params) => stmt(sql).all(...bind(params));          // rows
-  const run = (sql, params) => stmt(sql).run(...bind(params)).changes; // number of changed rows
+  return createSqlRepo(sqliteDriver(db), db);
+}
 
-  function transaction(begin, action) {
-    db.exec(begin);
-    try {
-      const result = action();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  }
+export function createSqlRepo(driver, db) {
+  const { query: q, execute: run } = driver;
 
-  function readLoans() {
+  async function readLoans(connection = driver) {
     const payments = new Map();
-    for (const payment of q('SELECT * FROM loan_payments ORDER BY date, created_at')) {
+    for (const payment of await connection.query('SELECT * FROM loan_payments ORDER BY date, created_at')) {
       if (!payments.has(payment.loan_id)) payments.set(payment.loan_id, []);
       payments.get(payment.loan_id).push(payment);
     }
-    return q('SELECT * FROM loans ORDER BY date DESC, created_at DESC')
+    return (await connection.query('SELECT * FROM loans ORDER BY date DESC, created_at DESC'))
       .map((row) => mapLoan(row, payments.get(row.id) || []));
   }
 
-  function readSettings() {
-    const rows = q('SELECT k, v FROM settings');
+  async function readSettings(connection = driver) {
+    const rows = await connection.query('SELECT k, v FROM settings');
     const s = { ...SETTINGS_DEFAULTS, ...Object.fromEntries(rows.map((r) => [r.k, r.v])) };
     return {
       rate: Number(s.rate) > 0 ? Number(s.rate) : 0,
@@ -83,7 +81,7 @@ export function createRepo(db) {
     };
   }
 
-  function writeSettings(patch) {
+  async function writeSettings(connection, patch) {
     const out = {};
     if (patch.rate !== undefined) {
       const r = Number(String(patch.rate).replace(/[,\s]/g, ''));
@@ -98,7 +96,7 @@ export function createRepo(db) {
     }
     if (patch.lastSummaryDate !== undefined) out.lastSummaryDate = String(patch.lastSummaryDate);
     for (const [k, v] of Object.entries(out)) {
-      run('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [k, v]);
+      await connection.execute('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [k, v]);
     }
   }
 
@@ -107,46 +105,41 @@ export function createRepo(db) {
 
     /* ---------- backup ---------- */
     async exportBackup() {
-      return transaction('BEGIN', () => makeBackup({
-        entries: q('SELECT * FROM entries ORDER BY date, created_at, id')
+      return driver.transaction('read', async (connection) => makeBackup({
+        entries: (await connection.query('SELECT * FROM entries ORDER BY date, created_at, id'))
           .map((row) => ({ ...mapEntry(row), dedupeKey: row.dedupe_key, updatedAt: row.updated_at })),
-        alerts: q('SELECT * FROM alerts ORDER BY received_at, id')
+        alerts: (await connection.query('SELECT * FROM alerts ORDER BY received_at, id'))
           .map((row) => ({ ...mapAlert(row), dedupeKey: row.dedupe_key })),
-        recurring: q('SELECT * FROM recurring ORDER BY id').map(mapRecurring),
-        loans: readLoans(),
-        settings: readSettings(),
+        recurring: (await connection.query('SELECT * FROM recurring ORDER BY id')).map(mapRecurring),
+        loans: await readLoans(connection),
+        settings: await readSettings(connection),
       }));
     },
     async restoreBackup(data) {
-      return transaction('BEGIN IMMEDIATE', () => {
+      return driver.transaction('restore', async (connection) => {
         const { entries, alerts, recurring, loans, settings } = data;
-        db.exec('DELETE FROM loans; DELETE FROM alerts; DELETE FROM entries; DELETE FROM recurring;');
-        for (const e of entries) {
-          run(`INSERT INTO entries (id, date, time, type, amount, cur, cat, note, source, bank,
-            counterparty, ref, recurring_id, dedupe_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          [e.id, e.date, e.time, e.type, e.amount, e.cur, e.cat, e.note, e.source, e.bank, e.counterparty,
-            e.ref, e.recurringId, e.dedupeKey, e.createdAt, e.updatedAt]);
-        }
-        for (const a of alerts) {
-          run(`INSERT INTO alerts (id, raw_text, channel, status, reasons, parsed, entry_id, dedupe_key, received_at)
-            VALUES (?,?,?,?,?,?,?,?,?)`,
-          [a.id, a.rawText, a.channel, a.status, a.reasons.join('\n'), a.parsed && JSON.stringify(a.parsed), a.entryId, a.dedupeKey, a.receivedAt]);
-        }
-        for (const r of recurring) {
-          run(`INSERT INTO recurring (id, name, type, amount, cur, cat, note, freq, every_n, anchor_day,
-            start_date, end_date, next_date, active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          [r.id, r.name, r.type, r.amount, r.cur, r.cat, r.note, r.freq, r.every, r.anchorDay, r.startDate, r.endDate, r.nextDate, r.active]);
-        }
-        for (const l of loans) {
-          run(`INSERT INTO loans (id, person, dir, amount, cur, date, due_date, note, entry_id, created_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?)`,
-          [l.id, l.person, l.dir, l.amount, l.cur, l.date, l.dueDate, l.note, l.entryId, l.createdAt]);
-          for (const p of l.payments) {
-            run(`INSERT INTO loan_payments (id, loan_id, date, amount, note, entry_id, created_at) VALUES (?,?,?,?,?,?,?)`,
-              [p.id, l.id, p.date, p.amount, p.note, p.entryId, p.createdAt]);
-          }
-        }
-        writeSettings(settings);
+        const { execute } = connection;
+        await execute('DELETE FROM loans');
+        await execute('DELETE FROM alerts');
+        await execute('DELETE FROM entries');
+        await execute('DELETE FROM recurring');
+        await insertBackupRows(connection, 'entries',
+          'id, date, time, type, amount, cur, cat, note, source, bank, counterparty, ref, recurring_id, dedupe_key, created_at, updated_at',
+          entries.map((e) => [e.id, e.date, e.time, e.type, e.amount, e.cur, e.cat, e.note, e.source, e.bank, e.counterparty,
+            e.ref, e.recurringId, e.dedupeKey, e.createdAt, e.updatedAt]));
+        await insertBackupRows(connection, 'alerts',
+          'id, raw_text, channel, status, reasons, parsed, entry_id, dedupe_key, received_at',
+          alerts.map((a) => [a.id, a.rawText, a.channel, a.status, a.reasons.join('\n'), a.parsed && JSON.stringify(a.parsed),
+            a.entryId, a.dedupeKey, a.receivedAt]));
+        await insertBackupRows(connection, 'recurring',
+          'id, name, type, amount, cur, cat, note, freq, every_n, anchor_day, start_date, end_date, next_date, active',
+          recurring.map((r) => [r.id, r.name, r.type, r.amount, r.cur, r.cat, r.note, r.freq, r.every, r.anchorDay,
+            r.startDate, r.endDate, r.nextDate, r.active]));
+        await insertBackupRows(connection, 'loans', 'id, person, dir, amount, cur, date, due_date, note, entry_id, created_at',
+          loans.map((l) => [l.id, l.person, l.dir, l.amount, l.cur, l.date, l.dueDate, l.note, l.entryId, l.createdAt]));
+        await insertBackupRows(connection, 'loan_payments', 'id, loan_id, date, amount, note, entry_id, created_at',
+          loans.flatMap((l) => l.payments.map((p) => [p.id, l.id, p.date, p.amount, p.note, p.entryId, p.createdAt])));
+        await writeSettings(connection, settings);
         return backupCounts(data);
       });
     },
@@ -166,11 +159,13 @@ export function createRepo(db) {
     // Returns the new entry, or null when an entry with the same dedupe key already exists.
     async createEntry(input, meta = {}) {
       const e = cleanEntry(input);
+      const amount = roundAmount(e.amount, e.cur);
+      if (amount <= 0) return null;
       const id = input.id && /^[0-9a-f-]{36}$/i.test(input.id) ? input.id : crypto.randomUUID();
-      const changed = await run(`INSERT OR IGNORE INTO entries
+      const changed = await run(`INSERT INTO entries
         (id, date, time, type, amount, cur, cat, note, source, bank, counterparty, ref, recurring_id, dedupe_key)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [id, e.date, e.time ?? null, e.type, roundAmount(e.amount, e.cur), e.cur, e.cat, e.note, meta.source || 'manual',
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+      [id, e.date, e.time ?? null, e.type, amount, e.cur, e.cat, e.note, meta.source || 'manual',
         meta.bank ?? null, meta.counterparty ? str(meta.counterparty, 80) : null, meta.ref ? str(meta.ref, 60) : null,
         meta.recurringId ?? null, meta.dedupeKey ?? null]);
       if (changed === 0) return null;
@@ -180,8 +175,8 @@ export function createRepo(db) {
       const old = await this.getEntry(id);
       if (!old) return null;
       const e = { ...old, ...cleanEntry(input, { partial: true }) };
-      await run(`UPDATE entries SET date=?, time=?, type=?, amount=?, cur=?, cat=?, note=?, updated_at=${NOW} WHERE id=?`,
-        [e.date, e.time, e.type, roundAmount(e.amount, e.cur), e.cur, e.cat, e.note, id]);
+      await run('UPDATE entries SET date=?, time=?, type=?, amount=?, cur=?, cat=?, note=?, updated_at=? WHERE id=?',
+        [e.date, e.time, e.type, roundAmount(e.amount, e.cur), e.cur, e.cat, e.note, new Date().toISOString(), id]);
       return this.getEntry(id);
     },
     async deleteEntry(id) {
@@ -222,7 +217,7 @@ export function createRepo(db) {
       return mapAlert((await q('SELECT * FROM alerts WHERE entry_id = ? ORDER BY received_at DESC LIMIT 1', [entryId]))[0]);
     },
     async countPendingAlerts() {
-      return (await q(`SELECT COUNT(*) AS n FROM alerts WHERE status = 'pending'`))[0].n;
+      return Number((await q(`SELECT COUNT(*) AS n FROM alerts WHERE status = 'pending'`))[0].n);
     },
 
     /* ---------- repeat payments ---------- */
@@ -283,8 +278,10 @@ export function createRepo(db) {
     /* ---------- settings ---------- */
     async getSettings() { return readSettings(); },
     async updateSettings(patch) {
-      writeSettings(patch);
-      return readSettings();
+      return driver.transaction('write', async (connection) => {
+        await writeSettings(connection, patch);
+        return readSettings(connection);
+      });
     },
   };
 }

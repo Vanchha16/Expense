@@ -13,9 +13,13 @@ import { BACKUP_LIMIT, readBackup } from './backup.js';
 import { createMeetings } from './meetings/routes.js';
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
-const sameSecret = (a, b) => !!a && !!b && crypto.timingSafeEqual(sha(a), sha(b));
+export const sameSecret = (a, b) => !!a && !!b && crypto.timingSafeEqual(sha(a), sha(b));
 
-export function createApp({ repo, config, bot = null, scheduler = null, webDist = null, meetingDeps = {} }) {
+export function createApp({
+  repo, config, scheduler = null, webDist = null, meetingDeps = {},
+  bot = /** @type {import('./telegram.js').TelegramBot | null} */ (null),
+  waitUntil = /** @type {((task: Promise<unknown>) => void) | null} */ (null),
+}) {
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -62,8 +66,9 @@ export function createApp({ repo, config, bot = null, scheduler = null, webDist 
     if (!bot || config.telegram.mode !== 'webhook' || !sameSecret(req.get('x-telegram-bot-api-secret-token'), config.telegram.webhookSecret)) {
       return res.sendStatus(404);
     }
+    const update = bot.handleUpdate(req.body).catch((e) => console.error('Telegram update failed:', e.message));
+    if (waitUntil) waitUntil(update);
     res.sendStatus(200);
-    bot.handleUpdate(req.body).catch((e) => console.error('Telegram update failed:', e.message));
   });
 
   const api = express.Router();
@@ -76,7 +81,7 @@ export function createApp({ repo, config, bot = null, scheduler = null, webDist 
   api.get('/meta', wrap(async (req, res) => {
     const [settings, pendingAlerts] = await Promise.all([repo.getSettings(), repo.countPendingAlerts()]);
     res.json({
-      today: today(), tz: config.tz, settings, pendingAlerts, categories: CATEGORIES,
+      today: today(), tz: config.tz, settings, pendingAlerts, categories: CATEGORIES, meetingsAvailable: !!repo.db,
       ingest: { tokenSet: !!config.ingestToken },
       telegram: {
         botSet: !!bot?.enabled, chatSet: !!bot?.connected, mode: config.telegram.mode,
@@ -192,9 +197,11 @@ export function createApp({ repo, config, bot = null, scheduler = null, webDist 
   }));
 
   /* ---------- meeting transcriber (Khmer + English) ---------- */
-  const meetings = createMeetings({ db: repo.db, config, ...meetingDeps });
-  api.use(meetings.router);
-  app.locals.meetings = meetings;
+  if (repo.db) {
+    const meetings = createMeetings({ db: repo.db, config, ...meetingDeps });
+    api.use(meetings.router);
+    app.locals.meetings = meetings;
+  }
 
   app.use('/api', api);
 

@@ -1,0 +1,5 @@
+project_id = "expense"
+
+[functions.expense-api]
+# The shared Expense API checks its access code and signed webhook headers.
+verify_jwt = false

@@ -79,6 +79,9 @@ export default function App() {
     api('GET', '/meta').then((m) => {
       setMeta(m); setNeedLogin(false);
       setMonth((cur) => cur || m.today.slice(0, 7));
+      if (PREVIEW || m.meetingsAvailable === false) {
+        setTab((current) => current === 'meetings' ? 'home' : current);
+      }
     }).catch((e) => {
       if (e instanceof ApiError && e.status === 401) { setNeedLogin(true); setAuthError(getCode() ? 'That access code did not work.' : ''); }
       else showToast(e.message);
@@ -192,13 +195,14 @@ export default function App() {
   };
 
   const T = PAGES.find((t) => t.id === tab);
+  const showMeetings = !PREVIEW && meta.meetingsAvailable !== false;
   return (
     <>
       <div className="app">
         <header className="top">
           <div>{tab === 'home' && <p className="sub">{longDate(meta.today)}</p>}<h1>{T.title}</h1></div>
           <div className="top-btns">
-            {!PREVIEW && tab !== 'meetings' && <button type="button" className="icon-btn" aria-label="Meetings" onClick={() => setTab('meetings')}><Mic size={20} /></button>}
+            {showMeetings && tab !== 'meetings' && <button type="button" className="icon-btn" aria-label="Meetings" onClick={() => setTab('meetings')}><Mic size={20} /></button>}
             {tab !== 'settings' && <button type="button" className="icon-btn" aria-label="Settings" onClick={() => setTab('settings')}><Settings size={20} /></button>}
           </div>
         </header>
@@ -211,7 +215,7 @@ export default function App() {
           {tab === 'stats' && <StatsScreen meta={meta} month={month} setMonth={setMonth} entries={selEntries} />}
           {tab === 'auto' && <AutoScreen meta={meta} version={version} view={autoView} setView={setAutoView} onOpen={openEntry} onChanged={refresh} toast={showToast}
             onReview={(a) => setSheet({ kind: 'alert', alert: a })} onEditRepeat={(r) => setSheet({ kind: 'repeat', item: r })} />}
-          {tab === 'meetings' && !PREVIEW && <MeetingsScreen toast={showToast} />}
+          {tab === 'meetings' && showMeetings && <MeetingsScreen toast={showToast} />}
           {tab === 'settings' && <SettingsScreen meta={meta} month={month} onChanged={refresh} toast={showToast}
             signOut={() => { setCode(''); setMeta(null); setNeedLogin(true); }} />}
         </main>
