@@ -11,6 +11,7 @@ import { CATEGORIES } from './categorize.js';
 import { localNow, isYmd, monthRange } from './time.js';
 import { BACKUP_LIMIT, readBackup } from './backup.js';
 import { createMeetings } from './meetings/routes.js';
+import { replyFor } from './telegram.js';
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 export const sameSecret = (a, b) => !!a && !!b && crypto.timingSafeEqual(sha(a), sha(b));
@@ -58,7 +59,14 @@ export function createApp({
     const b = req.body || {};
     const text = typeof b === 'string' ? b : b.text || b.message || b.body || b.msg || b.content;
     if (!text || typeof text !== 'string') return res.status(400).json({ error: 'Send the alert as JSON {"text": "..."}' });
-    const r = await ingestAlert(repo, { text, channel: b.channel === 'paste' ? 'paste' : 'sms', tz: config.tz });
+    const channel = b.channel === 'paste' ? 'paste' : 'sms';
+    const r = await ingestAlert(repo, { text, channel, tz: config.tz });
+    // Payments that arrive on their own (SMS forwarder) are not seen by anyone, so tell the owner on Telegram.
+    // Duplicates stay quiet. A failed message never fails the ingest.
+    if (channel === 'sms' && bot?.connected && (r.status === 'logged' || r.status === 'pending')) {
+      const notice = bot.send(replyFor(r)).catch((e) => console.error('Telegram notice failed:', e.message));
+      if (waitUntil) waitUntil(notice); else await notice;
+    }
     res.status(r.status === 'logged' ? 201 : 200).json({ status: r.status, entry: r.entry, alert: r.alert });
   }));
 
