@@ -307,6 +307,34 @@ test('Telegram: a receipt PDF shared from a bank app is read and logged once', a
   assert.equal(sent.length, 4);
 });
 
+test('Telegram quick add: "2.5 coffee" adds a payment, Undo removes it; alerts are not mistaken for it', async () => {
+  const { parseQuickAdd } = await import('../src/quickAdd.js');
+  assert.deepEqual(parseQuickAdd('2.5 coffee'), { type: 'out', amount: 2.5, cur: 'USD', note: 'coffee' });
+  assert.deepEqual(parseQuickAdd('15000 lunch'), { type: 'out', amount: 15000, cur: 'KHR', note: 'lunch' });
+  assert.deepEqual(parseQuickAdd('+300 salary'), { type: 'in', amount: 300, cur: 'USD', note: 'salary' });
+  assert.deepEqual(parseQuickAdd('12,000៛ market'), { type: 'out', amount: 12000, cur: 'KHR', note: 'market' });
+  assert.equal(parseQuickAdd('$9.00 paid by X Y (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 4242'), null);
+  assert.equal(parseQuickAdd('hello'), null);
+
+  sent = []; calls = [];
+  const today = localNow(TZ).date;
+  const msg = (text, id) => ({ update_id: 7, message: { message_id: id, chat: { id: 111 }, date: Math.floor(Date.now() / 1000), text } });
+  await bot.handleUpdate(msg('15000 lunch', 30));
+  assert.match(sent[0].text, /^✅ Added −15,000 ៛ · Food/);
+  const undo = sent[0].reply_markup.inline_keyboard[0][0];
+  assert.equal(undo.text, '↩️ Undo');
+  const id = undo.callback_data.slice(2);
+  const entry = await repo.getEntry(id);
+  assert.deepEqual([entry.type, entry.amount, entry.cur, entry.cat, entry.note, entry.date, entry.source], ['out', 15000, 'KHR', 'Food', 'lunch', today, 'manual']);
+
+  await bot.handleUpdate({ update_id: 8, callback_query: { id: 'q', data: undo.callback_data, message: { message_id: nextId, chat: { id: 111 } } } });
+  assert.ok(!(await repo.getEntry(id)));
+  assert.match(calls.filter((c) => c.method === 'editMessageText').at(-1).body.text, /^↩️ Removed −15,000 ៛ · Food/);
+
+  await bot.handleUpdate(msg('+300 salary', 31));
+  assert.match(sent[1].text, /^✅ Added \+\$300\.00 · Salary/);
+});
+
 test('loans: lend, partial and full payback, money logged, delete cleans up', async () => {
   const today = localNow(TZ).date;
   const past = addDays(today, -10), due = addDays(today, -3);
