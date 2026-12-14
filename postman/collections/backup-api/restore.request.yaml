@@ -1,0 +1,28 @@
+$kind: http-request
+name: Restore the exported backup
+method: POST
+url: '{{base_url}}/api/backup/restore'
+order: 3000
+body:
+  type: json
+  content: '{{snapshot}}'
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (!pm.collectionVariables.get('snapshot')) pm.execution.skipRequest();
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('Restores the backed-up records', () => {
+        pm.response.to.have.status(200);
+        const snapshot = JSON.parse(pm.collectionVariables.get('snapshot'));
+        pm.expect(pm.response.json()).to.deep.equal({
+          entries: snapshot.entries.length,
+          alerts: snapshot.alerts.length,
+          recurring: snapshot.recurring.length,
+          loans: snapshot.loans.length,
+          payments: snapshot.loans.reduce((n, loan) => n + loan.payments.length, 0)
+        });
+      });
+      pm.collectionVariables.unset('snapshot');
+    language: text/javascript

@@ -3,6 +3,7 @@
 // claude.ai storage (db collection data/users/<id>), or to localStorage when that is unavailable.
 import { cleanEntry, roundAmount, ValidationError } from '@server/model.js';
 import { isHm } from '@server/time.js';
+import { backupCounts, makeBackup } from '@server/backup.js';
 
 const SETTINGS_DEFAULTS = { rate: 0, defaultCur: 'USD', autoLogAlerts: true, summaryEnabled: true, summaryTime: '00:00', lastSummaryDate: '' };
 const LS_KEY = 'mt.preview.v1';
@@ -17,12 +18,12 @@ export function createStore() {
   const listeners = new Set();
 
   const docId = (kind, id) => `${kind}-${id}`;
+  const snapshot = () => ({
+    entries: [...S.entries.values()], alerts: [...S.alerts.values()], recurring: [...S.recurring.values()],
+    loans: [...S.loans.values()], settings: S.settings,
+  });
   const saveLocal = () => {
-    try {
-      localStorage.setItem(LS_KEY, JSON.stringify({
-        entries: [...S.entries.values()], alerts: [...S.alerts.values()], recurring: [...S.recurring.values()], loans: [...S.loans.values()], settings: S.settings,
-      }));
-    } catch { /* storage may be unavailable */ }
+    try { localStorage.setItem(LS_KEY, JSON.stringify(snapshot())); } catch { /* storage may be unavailable */ }
   };
   const persist = (kind, item, id) => {
     if (col) {
@@ -76,6 +77,19 @@ export function createStore() {
   const sortEntries = (a, b) => b.date.localeCompare(a.date) || (b.time || '99:99').localeCompare(a.time || '99:99') || b.createdAt.localeCompare(a.createdAt);
 
   const repo = {
+    async exportBackup() { return makeBackup(copy(snapshot())); },
+    async restoreBackup(data) {
+      if (col) throw new ValidationError('Open Settings in the server app to restore an account backup.');
+      const restored = { ...data, settings: { ...data.settings, lastSummaryDate: S.settings.lastSummaryDate } };
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify(restored));
+      } catch {
+        throw new ValidationError('This browser could not save the backup. Try restoring it in the server app.');
+      }
+      loadFrom(restored);
+      return backupCounts(data);
+    },
+
     /* ---------- entries ---------- */
     async listEntries({ from, to } = {}) {
       return copy([...S.entries.values()].filter((e) => (!from || e.date >= from) && (!to || e.date <= to)).sort(sortEntries));
@@ -191,5 +205,5 @@ export function createStore() {
     },
   };
 
-  return { repo, open, get mode() { return mode; }, onChange: (f) => listeners.add(f) };
+  return { repo, open, get mode() { return mode; }, get canRestoreBackup() { return !col; }, onChange: (f) => listeners.add(f) };
 }

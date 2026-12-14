@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { isHm } from './time.js';
 import { ValidationError, cleanEntry, roundAmount } from './model.js';
+import { backupCounts, makeBackup } from './backup.js';
 
 export { ValidationError, cleanEntry, roundAmount };
 
@@ -44,11 +45,111 @@ const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 export function createRepo(db) {
   const cache = new Map();
   const stmt = (sql) => { let s = cache.get(sql); if (!s) { s = db.prepare(sql); cache.set(sql, s); } return s; };
-  const q = async (sql, params) => stmt(sql).all(...bind(params));          // rows
-  const run = async (sql, params) => stmt(sql).run(...bind(params)).changes; // number of changed rows
+  const q = (sql, params) => stmt(sql).all(...bind(params));          // rows
+  const run = (sql, params) => stmt(sql).run(...bind(params)).changes; // number of changed rows
+
+  function transaction(begin, action) {
+    db.exec(begin);
+    try {
+      const result = action();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  function readLoans() {
+    const payments = new Map();
+    for (const payment of q('SELECT * FROM loan_payments ORDER BY date, created_at')) {
+      if (!payments.has(payment.loan_id)) payments.set(payment.loan_id, []);
+      payments.get(payment.loan_id).push(payment);
+    }
+    return q('SELECT * FROM loans ORDER BY date DESC, created_at DESC')
+      .map((row) => mapLoan(row, payments.get(row.id) || []));
+  }
+
+  function readSettings() {
+    const rows = q('SELECT k, v FROM settings');
+    const s = { ...SETTINGS_DEFAULTS, ...Object.fromEntries(rows.map((r) => [r.k, r.v])) };
+    return {
+      rate: Number(s.rate) > 0 ? Number(s.rate) : 0,
+      defaultCur: s.defaultCur === 'KHR' ? 'KHR' : 'USD',
+      autoLogAlerts: s.autoLogAlerts === '1',
+      summaryEnabled: s.summaryEnabled === '1',
+      summaryTime: isHm(s.summaryTime) ? s.summaryTime : '00:00',
+      lastSummaryDate: s.lastSummaryDate,
+    };
+  }
+
+  function writeSettings(patch) {
+    const out = {};
+    if (patch.rate !== undefined) {
+      const r = Number(String(patch.rate).replace(/[,\s]/g, ''));
+      out.rate = Number.isFinite(r) && r > 0 && r < 1e6 ? String(r) : '0';
+    }
+    if (patch.defaultCur !== undefined) out.defaultCur = patch.defaultCur === 'KHR' ? 'KHR' : 'USD';
+    if (patch.autoLogAlerts !== undefined) out.autoLogAlerts = patch.autoLogAlerts ? '1' : '0';
+    if (patch.summaryEnabled !== undefined) out.summaryEnabled = patch.summaryEnabled ? '1' : '0';
+    if (patch.summaryTime !== undefined) {
+      if (!isHm(patch.summaryTime)) throw new ValidationError('summaryTime must be HH:MM');
+      out.summaryTime = patch.summaryTime;
+    }
+    if (patch.lastSummaryDate !== undefined) out.lastSummaryDate = String(patch.lastSummaryDate);
+    for (const [k, v] of Object.entries(out)) {
+      run('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [k, v]);
+    }
+  }
 
   return {
     db,
+
+    /* ---------- backup ---------- */
+    async exportBackup() {
+      return transaction('BEGIN', () => makeBackup({
+        entries: q('SELECT * FROM entries ORDER BY date, created_at, id')
+          .map((row) => ({ ...mapEntry(row), dedupeKey: row.dedupe_key, updatedAt: row.updated_at })),
+        alerts: q('SELECT * FROM alerts ORDER BY received_at, id')
+          .map((row) => ({ ...mapAlert(row), dedupeKey: row.dedupe_key })),
+        recurring: q('SELECT * FROM recurring ORDER BY id').map(mapRecurring),
+        loans: readLoans(),
+        settings: readSettings(),
+      }));
+    },
+    async restoreBackup(data) {
+      return transaction('BEGIN IMMEDIATE', () => {
+        const { entries, alerts, recurring, loans, settings } = data;
+        db.exec('DELETE FROM loans; DELETE FROM alerts; DELETE FROM entries; DELETE FROM recurring;');
+        for (const e of entries) {
+          run(`INSERT INTO entries (id, date, time, type, amount, cur, cat, note, source, bank,
+            counterparty, ref, recurring_id, dedupe_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [e.id, e.date, e.time, e.type, e.amount, e.cur, e.cat, e.note, e.source, e.bank, e.counterparty,
+            e.ref, e.recurringId, e.dedupeKey, e.createdAt, e.updatedAt]);
+        }
+        for (const a of alerts) {
+          run(`INSERT INTO alerts (id, raw_text, channel, status, reasons, parsed, entry_id, dedupe_key, received_at)
+            VALUES (?,?,?,?,?,?,?,?,?)`,
+          [a.id, a.rawText, a.channel, a.status, a.reasons.join('\n'), a.parsed && JSON.stringify(a.parsed), a.entryId, a.dedupeKey, a.receivedAt]);
+        }
+        for (const r of recurring) {
+          run(`INSERT INTO recurring (id, name, type, amount, cur, cat, note, freq, every_n, anchor_day,
+            start_date, end_date, next_date, active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [r.id, r.name, r.type, r.amount, r.cur, r.cat, r.note, r.freq, r.every, r.anchorDay, r.startDate, r.endDate, r.nextDate, r.active]);
+        }
+        for (const l of loans) {
+          run(`INSERT INTO loans (id, person, dir, amount, cur, date, due_date, note, entry_id, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)`,
+          [l.id, l.person, l.dir, l.amount, l.cur, l.date, l.dueDate, l.note, l.entryId, l.createdAt]);
+          for (const p of l.payments) {
+            run(`INSERT INTO loan_payments (id, loan_id, date, amount, note, entry_id, created_at) VALUES (?,?,?,?,?,?,?)`,
+              [p.id, l.id, p.date, p.amount, p.note, p.entryId, p.createdAt]);
+          }
+        }
+        writeSettings(settings);
+        return backupCounts(data);
+      });
+    },
 
     /* ---------- entries ---------- */
     async listEntries({ from, to } = {}) {
@@ -149,10 +250,7 @@ export function createRepo(db) {
     },
 
     /* ---------- loans ---------- */
-    async listLoans() {
-      const [loans, pays] = [await q('SELECT * FROM loans ORDER BY date DESC, created_at DESC'), await q('SELECT * FROM loan_payments ORDER BY date, created_at')];
-      return loans.map((r) => mapLoan(r, pays.filter((p) => p.loan_id === r.id)));
-    },
+    async listLoans() { return readLoans(); },
     async getLoan(id) {
       const r = (await q('SELECT * FROM loans WHERE id = ?', [id]))[0];
       return r ? mapLoan(r, await q('SELECT * FROM loan_payments WHERE loan_id = ? ORDER BY date, created_at', [id])) : null;
@@ -183,36 +281,10 @@ export function createRepo(db) {
     },
 
     /* ---------- settings ---------- */
-    async getSettings() {
-      const rows = await q('SELECT k, v FROM settings');
-      const s = { ...SETTINGS_DEFAULTS, ...Object.fromEntries(rows.map((r) => [r.k, r.v])) };
-      return {
-        rate: Number(s.rate) > 0 ? Number(s.rate) : 0,
-        defaultCur: s.defaultCur === 'KHR' ? 'KHR' : 'USD',
-        autoLogAlerts: s.autoLogAlerts === '1',
-        summaryEnabled: s.summaryEnabled === '1',
-        summaryTime: isHm(s.summaryTime) ? s.summaryTime : '00:00',
-        lastSummaryDate: s.lastSummaryDate,
-      };
-    },
+    async getSettings() { return readSettings(); },
     async updateSettings(patch) {
-      const out = {};
-      if (patch.rate !== undefined) {
-        const r = Number(String(patch.rate).replace(/[,\s]/g, ''));
-        out.rate = Number.isFinite(r) && r > 0 && r < 1e6 ? String(r) : '0';
-      }
-      if (patch.defaultCur !== undefined) out.defaultCur = patch.defaultCur === 'KHR' ? 'KHR' : 'USD';
-      if (patch.autoLogAlerts !== undefined) out.autoLogAlerts = patch.autoLogAlerts ? '1' : '0';
-      if (patch.summaryEnabled !== undefined) out.summaryEnabled = patch.summaryEnabled ? '1' : '0';
-      if (patch.summaryTime !== undefined) {
-        if (!isHm(patch.summaryTime)) throw new ValidationError('summaryTime must be HH:MM');
-        out.summaryTime = patch.summaryTime;
-      }
-      if (patch.lastSummaryDate !== undefined) out.lastSummaryDate = String(patch.lastSummaryDate);
-      for (const [k, v] of Object.entries(out)) {
-        await run('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [k, v]);
-      }
-      return this.getSettings();
+      writeSettings(patch);
+      return readSettings();
     },
   };
 }

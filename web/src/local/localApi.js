@@ -8,6 +8,7 @@ import { buildDailySummary, reportDay } from '@server/summary.js';
 import { listLoans, createLoan, updateLoan, deleteLoan, addPayment, deletePayment, withStatus } from '@server/loans.js';
 import { CATEGORIES } from '@server/categorize.js';
 import { localNow, isYmd, monthRange } from '@server/time.js';
+import { readBackup } from '@server/backup.js';
 
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Phnom_Penh';
 const store = createStore();
@@ -32,8 +33,11 @@ const routes = [
   ['GET', /^\/meta$/, async () => {
     const [settings, pendingAlerts] = await Promise.all([store.repo.getSettings(), store.repo.countPendingAlerts()]);
     return { today: today(), tz: TZ, settings, pendingAlerts, categories: CATEGORIES, preview: true, storage: store.mode,
+      canRestoreBackup: store.canRestoreBackup,
       ingest: { tokenSet: false }, telegram: { botSet: false, chatSet: false, mode: 'off', error: null } };
   }],
+  ['GET', /^\/backup$/, () => store.repo.exportBackup()],
+  ['POST', /^\/backup\/restore$/, (m, q, body) => store.repo.restoreBackup(readBackup(body))],
   ['GET', /^\/entries$/, async (m, q) => {
     let { from, to, month } = q;
     if (month) { if (!/^\d{4}-\d{2}$/.test(month)) throw new ValidationError('month must be YYYY-MM'); ({ from, to } = monthRange(month)); }

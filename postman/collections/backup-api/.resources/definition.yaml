@@ -1,0 +1,17 @@
+$kind: collection
+name: Money tracker backup API
+description: |-
+  Run against a disposable local server. Both routes use the app's bearer access code.
+  GET exports a version 1 money-tracker backup with entries, alerts, repeat rules,
+  loans and their payments, and user settings. Credentials and the server's
+  daily-summary delivery state are excluded.
+  POST restores that same JSON object and replaces all tracker data and user
+  settings in one operation. It returns record counts on success, 400 for
+  invalid backups, 401 for missing or invalid auth, and 413 above 20 MiB.
+variables:
+  base_url: 'http://127.0.0.1:4329'
+  app_token: ''
+auth:
+  type: bearer
+  credentials:
+    token: '{{app_token}}'

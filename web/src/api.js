@@ -32,10 +32,16 @@ export async function api(method, path, body) {
   return data;
 }
 
-/** Saves a text file: a normal download on the real app, claude.ai's downloads (or copy) in the preview. */
-export async function saveText(filename, text) {
-  if (PREVIEW) { const { saveFile } = await import('@local'); return saveFile(filename, text); }
-  const url = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' }));
+/** Saves a text file, using claude.ai's downloads or clipboard when hosted there. */
+export async function saveText(filename, text, { json = false } = {}) {
+  if (PREVIEW && (!json || window.claude?.use)) {
+    const { saveFile } = await import('@local');
+    return saveFile(filename, text);
+  }
+  const blob = json
+    ? new Blob([text], { type: 'application/json' })
+    : new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: filename });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);

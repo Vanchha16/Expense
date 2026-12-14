@@ -1,0 +1,16 @@
+$kind: http-request
+name: Reject an unsupported backup
+method: POST
+url: '{{base_url}}/api/backup/restore'
+order: 2000
+body:
+  type: json
+  content: '{"format":"money-tracker","version":999}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Unsupported version is rejected', () => {
+        pm.response.to.have.status(400);
+        pm.expect(pm.response.json().error).to.be.a('string');
+      });
+    language: text/javascript
