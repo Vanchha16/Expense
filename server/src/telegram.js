@@ -11,11 +11,35 @@ const HELP = [
   'Forward your ABA or ACLEDA payment alerts here and I will log them.',
   'Anything I cannot read waits in Review in the app.',
   '',
+  'Tap a button below, or type a command:',
   '/today – money in and out today',
   '/month – this month so far',
   '/review – alerts waiting for review',
   '/loans – who owes who',
 ].join('\n');
+
+// Buttons shown under the message box in the owner's chat, so commands are one tap away.
+export const BUTTONS = { today: '📅 Today', month: '📆 Month', review: '⏳ Review', loans: '🤝 Loans', help: '❓ Help' };
+export const KEYBOARD = {
+  keyboard: [[{ text: BUTTONS.today }, { text: BUTTONS.month }], [{ text: BUTTONS.review }, { text: BUTTONS.loans }, { text: BUTTONS.help }]],
+  resize_keyboard: true,
+  is_persistent: true,
+};
+// The "/" menu next to the message box.
+const MENU = [
+  { command: 'today', description: 'Money in and out today' },
+  { command: 'month', description: 'This month so far' },
+  { command: 'review', description: 'Alerts waiting for review' },
+  { command: 'loans', description: 'Who owes who' },
+  { command: 'help', description: 'What I can do' },
+];
+
+/** The command a message asks for: "/today", "/today@mybot", or a tap on a button ("📅 Today"). */
+export function commandOf(text) {
+  const slash = text.match(/^\/(\w+)/)?.[1]?.toLowerCase();
+  if (slash) return slash;
+  return Object.keys(BUTTONS).find((k) => BUTTONS[k] === text) || null;
+}
 
 export class TelegramBot {
   constructor({ token, chatIds, tz, repo, fetchImpl = fetch, log = console }) {
@@ -51,7 +75,10 @@ export class TelegramBot {
 
   async send(text, chatId = this.chatIds[0]) {
     if (!this.enabled || !chatId) throw new Error('Telegram is not set up (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)');
-    return this.api('sendMessage', { chat_id: chatId, text, disable_web_page_preview: true });
+    const body = { chat_id: chatId, text, disable_web_page_preview: true };
+    // Keep the buttons on every message in an allowed chat.
+    if (this.chatIds.includes(String(chatId))) body.reply_markup = KEYBOARD;
+    return this.api('sendMessage', body);
   }
 
   async handleUpdate(update) {
@@ -69,9 +96,14 @@ export class TelegramBot {
     }
     if (!text) return;
 
-    const cmd = text.match(/^\/(\w+)/)?.[1]?.toLowerCase();
+    const cmd = commandOf(text);
     const today = localNow(this.tz).date;
-    if (cmd === 'start' || cmd === 'help') return this.send(HELP, chatId);
+    if (cmd === 'start') {
+      // Fill the "/" menu once; a failure here must not stop the help message.
+      await this.api('setMyCommands', { commands: MENU }).catch((e) => this.log.error('Telegram menu:', e.message));
+      return this.send(HELP, chatId);
+    }
+    if (cmd === 'help') return this.send(HELP, chatId);
     if (cmd === 'today') return this.send(await buildDailySummary(this.repo, today), chatId);
     if (cmd === 'month') return this.send(await monthText(this.repo, today), chatId);
     if (cmd === 'review') {
