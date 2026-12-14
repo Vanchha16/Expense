@@ -42,16 +42,18 @@ test('Wing statement queues rows for review once, even after a row is accepted o
   const db = connect(':memory:');
   try {
     const repo = createRepo(db);
-    assert.equal(await repo.queueWingStatement(rows), 2);
+    assert.deepEqual(await repo.queueWingStatement(rows), { in: 1, out: 1 });
     assert.equal((await repo.listEntries({})).length, 0);
-    assert.equal(await repo.queueWingStatement(rows), 0);
+    assert.deepEqual(await repo.queueWingStatement(rows), { in: 0, out: 0 });
     const pending = await repo.listAlerts({ status: 'pending' });
     assert.equal(pending.length, 2);
     const accepted = pending.find((row) => row.parsed.type === 'out');
     await acceptAlert(repo, accepted.id, accepted.parsed);
     const dismissed = pending.find((row) => row.parsed.type === 'in');
     await repo.setAlertStatus(dismissed.id, 'dismissed');
-    assert.equal(await repo.queueWingStatement(rows), 0);
+    assert.deepEqual(await repo.queueWingStatement(rows), { in: 0, out: 0 });
+    const newCredit = { ...rows[1], dedupeKey: `${rows[1].dedupeKey}:new` };
+    assert.deepEqual(await repo.queueWingStatement([rows[0], newCredit]), { in: 1, out: 0 });
     assert.equal((await repo.listEntries({})).length, 1);
   } finally {
     db.close();

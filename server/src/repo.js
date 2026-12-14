@@ -196,7 +196,7 @@ export function createSqlRepo(driver, db) {
     async queueWingStatement(transactions) {
       return driver.transaction('write', async (connection) => {
         const unique = [...new Map(transactions.map((row) => [row.dedupeKey, row])).values()];
-        let queued = 0;
+        const queued = { in: 0, out: 0 };
         for (let offset = 0; offset < unique.length; offset += 400) {
           const batch = unique.slice(offset, offset + 400);
           const keys = batch.map(({ dedupeKey }) => dedupeKey);
@@ -204,7 +204,8 @@ export function createSqlRepo(driver, db) {
           const seen = await connection.query(`SELECT dedupe_key FROM entries WHERE dedupe_key IN (${parameters})
             UNION SELECT dedupe_key FROM alerts WHERE dedupe_key IN (${parameters})`, [...keys, ...keys]);
           const existing = new Set(seen.map(({ dedupe_key }) => dedupe_key));
-          const rows = batch.filter(({ dedupeKey }) => !existing.has(dedupeKey))
+          const newTransactions = batch.filter(({ dedupeKey }) => !existing.has(dedupeKey));
+          const rows = newTransactions
             .map(({ type, cents, cur, date, time, note, dedupeKey }) => {
               const amount = cents / 100;
               const parsed = { bank: 'Wing', type, amount, cur, date, time, cat: 'Other', counterparty: note, dedupeKey };
@@ -213,7 +214,7 @@ export function createSqlRepo(driver, db) {
               return [crypto.randomUUID(), rawText, 'telegram', 'pending', reason, JSON.stringify(parsed), dedupeKey];
             });
           await insertRows(connection, 'alerts', 'id, raw_text, channel, status, reasons, parsed, dedupe_key', rows);
-          queued += rows.length;
+          for (const { type } of newTransactions) queued[type]++;
         }
         return queued;
       });

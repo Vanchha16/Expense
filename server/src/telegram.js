@@ -197,11 +197,17 @@ export class TelegramBot {
     if (statement) {
       if (!statement.rows) return this.send('I found a Wing statement, but its transactions did not match the statement totals. No entries were added.', chatId);
       if (!statement.rows.length) return this.send('This Wing statement has no transactions to review.', chatId);
-      const queued = await this.repo.queueWingStatement(statement.rows);
+      const directions = await this.repo.queueWingStatement(statement.rows);
+      const queued = directions.in + directions.out;
       const repeated = statement.rows.length - queued;
       if (!queued) return this.send('These Wing statement transactions were already processed.', chatId);
-      const message = `Found ${queued} new Wing statement transaction${queued === 1 ? '' : 's'}. Open Automations → Alerts in Expense to check and log them.`;
-      return this.send(repeated ? `${message} Skipped ${repeated} already processed.` : message, chatId);
+      const message = [
+        `Found ${queued} new Wing statement transaction${queued === 1 ? '' : 's'}.`,
+        `Money in (${directions.in}) · Money out (${directions.out})`,
+        'Open Automations → Alerts in Expense to check and log them.',
+      ];
+      if (repeated) message.push(`Skipped ${repeated} already processed.`);
+      return this.send(message.join('\n'), chatId);
     }
     if (!text) return this.send('That PDF has no readable text (it looks like a scanned picture), so I can\'t log it.', chatId);
     const full = [msg.caption, withFileRef(text, doc.file_name)].filter(Boolean).join('\n');

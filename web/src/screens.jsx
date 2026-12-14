@@ -13,6 +13,7 @@ import { Amount, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, MonthPick
 
 const shortDate = (s) => parseYmd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const curName = (c) => (c === 'USD' ? 'USD' : 'Riel');
+const directionLabels = { in: 'Money in', out: 'Money out' };
 
 /* ======================= Home ======================= */
 export function HomeScreen({ meta, monthEntries, version, onOpen, goReview, goHistory, goRepeat, goLoans, onAdd }) {
@@ -314,7 +315,11 @@ function AlertsView({ meta, pending, logged, onOpen, onReview, onChanged, toast,
               <span className="ico warn" aria-hidden="true"><AlertTriangle size={20} /></span>
               <span className="mid">
                 <span className="t">{a.parsed?.amount ? fmt(a.parsed.amount, a.parsed.cur || 'USD') : 'Amount not found'}</span>
-                <span className="d"><span className="src">{a.parsed?.bank || 'Alert'}</span><span className="dt">{a.reasons[0]}</span></span>
+                <span className="d">
+                  <span className="src">{a.parsed?.bank || 'Alert'}</span>
+                  {directionLabels[a.parsed?.type] && <span className="src">{directionLabels[a.parsed.type]}</span>}
+                  <span className="dt">{a.reasons[0]}</span>
+                </span>
               </span>
               <ChevronRight size={18} className="muted" />
             </button>
