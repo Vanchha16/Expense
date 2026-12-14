@@ -241,15 +241,14 @@ export function StatsScreen({ meta, month, setMonth, entries }) {
 
 /* ======================= Automations ======================= */
 export function AutoScreen({ meta, version, view, setView, onOpen, onReview, onEditRepeat, onChanged, toast }) {
-  const [pending, setPending] = useState([]);
   const [logged, setLogged] = useState([]);
   const [repeats, setRepeats] = useState([]);
   const [summary, setSummary] = useState(null);
 
   useEffect(() => {
     let on = true;
-    Promise.all([api('GET', '/alerts?status=pending'), api('GET', '/alerts?status=logged&limit=8'), api('GET', '/recurring'), api('GET', '/summary')])
-      .then(([p, l, r, s]) => { if (on) { setPending(p); setLogged(l); setRepeats(r); setSummary(s); } })
+    Promise.all([api('GET', '/alerts?status=logged&limit=8'), api('GET', '/recurring'), api('GET', '/summary')])
+      .then(([l, r, s]) => { if (on) { setLogged(l); setRepeats(r); setSummary(s); } })
       .catch(() => {});
     return () => { on = false; };
   }, [version]);
@@ -259,11 +258,11 @@ export function AutoScreen({ meta, version, view, setView, onOpen, onReview, onE
   return (
     <>
       <Seg label="Automation" value={view} onChange={setView} className="tabs" options={[
-        { value: 'alerts', label: 'Bank alerts', count: pending.length },
+        { value: 'alerts', label: 'Bank alerts', count: meta.pendingAlerts },
         { value: 'repeat', label: 'Repeat', count: 0 },
         { value: 'summary', label: 'Summary', count: 0 },
       ]} />
-      {view === 'alerts' && <AlertsView meta={meta} pending={pending} logged={logged.filter((a) => a.entry)} onOpen={onOpen} onReview={onReview} onChanged={onChanged} toast={toast} saveSetting={saveSetting} />}
+      {view === 'alerts' && <AlertsView meta={meta} version={version} logged={logged.filter((a) => a.entry)} onOpen={onOpen} onReview={onReview} onChanged={onChanged} toast={toast} saveSetting={saveSetting} />}
       {view === 'repeat' && (
         <>
           <div className="sec-h">
@@ -294,10 +293,49 @@ export function AutoScreen({ meta, version, view, setView, onOpen, onReview, onE
   );
 }
 
-function AlertsView({ meta, pending, logged, onOpen, onReview, onChanged, toast, saveSetting }) {
+function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast, saveSetting }) {
   const [paste, setPaste] = useState('');
+  const [page, setPage] = useState(1);
+  const [review, setReview] = useState(null);
+  const [reviewError, setReviewError] = useState('');
+  const [selection, setSelection] = useState(null);
   const req = useAsync();
+  const approval = useAsync();
   const tg = meta.telegram;
+  const pending = review?.alerts || [];
+  const selected = selection?.snapshot === review?.snapshot ? selection?.ids || [] : [];
+
+  useEffect(() => {
+    let active = true;
+    setReviewError('');
+    api('GET', `/alerts/review?page=${page}`).then((data) => {
+      if (active) setReview(data);
+    }).catch((error) => {
+      if (active) setReviewError(error.message);
+    });
+    return () => { active = false; };
+  }, [page, version]);
+
+  const toggle = (id) => setSelection((current) => {
+    const ids = current?.snapshot === review.snapshot ? current.ids : [];
+    return { snapshot: review.snapshot, ids: ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id] };
+  });
+
+  const approve = (all) => approval.run(async () => {
+    try {
+      const choice = all ? { all: true } : { ids: selected };
+      const result = await api('POST', '/alerts/approve', { ...choice, snapshot: review.snapshot });
+      setSelection(null);
+      setReview(null);
+      const message = `Approved ${result.approved} transaction${result.approved === 1 ? '' : 's'}.`;
+      toast(result.duplicates ? `${message} Skipped ${result.duplicates} already logged.` : message);
+      onChanged();
+    } catch (error) {
+      if (error.status === 409) onChanged();
+      throw error;
+    }
+  });
+
   const read = () => req.run(async () => {
     const r = await api('POST', '/alerts', { text: paste });
     setPaste('');
@@ -308,24 +346,50 @@ function AlertsView({ meta, pending, logged, onOpen, onReview, onChanged, toast,
   return (
     <>
       <h2>Needs a check</h2>
+      {review?.readyCount > 0 && (
+        <div className="review-actions">
+          <button type="button" className="btn sm" onClick={() => approve(false)} disabled={!selected.length || approval.busy}>
+            Approve selected ({selected.length})
+          </button>
+          <button type="button" className="btn sm ghost" onClick={() => approve(true)} disabled={approval.busy}>
+            Approve all ready ({review.readyCount})
+          </button>
+          {selected.length > 0 && <button type="button" className="btn sm ghost" onClick={() => setSelection(null)} disabled={approval.busy}>Clear selection</button>}
+        </div>
+      )}
+      {(reviewError || approval.error) && <p className="err" role="alert">{reviewError || approval.error}</p>}
       {pending.length ? (
         <div className="list">
           {pending.map((a) => (
-            <button type="button" className="entry" key={a.id} onClick={() => onReview(a)}>
-              <span className="ico warn" aria-hidden="true"><AlertTriangle size={20} /></span>
-              <span className="mid">
-                <span className="t">{a.parsed?.amount ? fmt(a.parsed.amount, a.parsed.cur || 'USD') : 'Amount not found'}</span>
-                <span className="d">
-                  <span className="src">{a.parsed?.bank || 'Alert'}</span>
-                  {directionLabels[a.parsed?.type] && <span className="src">{directionLabels[a.parsed.type]}</span>}
-                  <span className="dt">{a.reasons[0]}</span>
+            <div className="review-row" key={a.id}>
+              {a.canApprove ? <label className="review-checkbox">
+                <input type="checkbox" checked={selected.includes(a.id)} onChange={() => toggle(a.id)} disabled={approval.busy}
+                  aria-label={`Select ${a.parsed.bank || 'bank'} transaction, ${directionLabels[a.parsed.type]}, ${fmt(a.parsed.amount, a.parsed.cur)}, ${a.parsed.date}`} />
+              </label> : <span aria-hidden="true" />}
+              <button type="button" className="entry" onClick={() => onReview(a)} disabled={approval.busy}>
+                <span className="ico warn" aria-hidden="true"><AlertTriangle size={20} /></span>
+                <span className="mid">
+                  <span className="t">{a.parsed?.amount ? fmt(a.parsed.amount, a.parsed.cur || 'USD') : 'Amount not found'}</span>
+                  <span className="d">
+                    <span className="src">{a.parsed?.bank || 'Alert'}</span>
+                    {directionLabels[a.parsed?.type] && <span className="src">{directionLabels[a.parsed.type]}</span>}
+                    {a.canApprove ? <span className="dt">{shortDate(a.parsed.date)}</span> : <span className="dt">{a.reasons[0]}</span>}
+                  </span>
+                  {a.canApprove && a.parsed.counterparty && <span className="d"><span className="dt">{a.parsed.counterparty}</span></span>}
                 </span>
-              </span>
-              <ChevronRight size={18} className="muted" />
-            </button>
+                <ChevronRight size={18} className="muted" />
+              </button>
+            </div>
           ))}
         </div>
-      ) : <p className="muted small" style={{ margin: '0 4px' }}>All clear. Nothing waiting.</p>}
+      ) : !reviewError && <p className="muted small" style={{ margin: '0 4px' }}>{review ? 'All clear. Nothing waiting.' : 'Loading alerts…'}</p>}
+      {review?.pages > 1 && (
+        <div className="review-pages">
+          <button type="button" className="btn sm ghost" onClick={() => setPage(review.page - 1)} disabled={review.page === 1 || approval.busy}>Previous</button>
+          <span className="muted small">Page {review.page} of {review.pages}</span>
+          <button type="button" className="btn sm ghost" onClick={() => setPage(review.page + 1)} disabled={review.page === review.pages || approval.busy}>Next</button>
+        </div>
+      )}
 
       <h2>Recently logged</h2>
       {logged.length ? (

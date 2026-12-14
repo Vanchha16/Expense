@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { ValidationError } from './repo.js';
-import { ingestAlert, acceptAlert } from './alerts.js';
+import { ingestAlert, acceptAlert, listAlertReview, approveAlerts } from './alerts.js';
 import { cleanRecurring, runDueRecurring } from './recurring.js';
 import { buildDailySummary, reportDay } from './summary.js';
 import { listLoans, createLoan, updateLoan, deleteLoan, addPayment, deletePayment, withStatus } from './loans.js';
@@ -134,6 +134,11 @@ export function createApp({
   }));
 
   /* ---------- bank alerts ---------- */
+  api.get('/alerts/review', wrap(async (req, res) => res.json(await listAlertReview(repo, req.query.page))));
+  api.post('/alerts/approve', wrap(async (req, res) => {
+    const result = await approveAlerts(repo, req.body);
+    res.status(result.error ? 409 : 200).json(result);
+  }));
   api.get('/alerts', wrap(async (req, res) => {
     const status = ['pending', 'logged', 'dismissed', 'duplicate'].includes(req.query.status) ? req.query.status : undefined;
     const alerts = await repo.listAlerts({ status, limit: Math.min(Number(req.query.limit) || 50, 200) });

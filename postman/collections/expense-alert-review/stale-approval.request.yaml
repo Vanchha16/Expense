@@ -1,0 +1,16 @@
+$kind: http-request
+name: Reject a stale approval
+order: 2000
+method: POST
+url: '{{baseUrl}}/api/alerts/approve'
+body:
+  type: json
+  content: '{"all":true,"snapshot":"0000000000000000000000000000000000000000000000000000000000000000"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('A stale review cannot approve transactions', () => {
+        pm.response.to.have.status(409);
+        pm.expect(pm.response.json().error).to.include('review list changed');
+      });

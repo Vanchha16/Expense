@@ -15,6 +15,7 @@ export function createStore() {
   const S = { entries: new Map(), alerts: new Map(), recurring: new Map(), loans: new Map(), settings: { ...SETTINGS_DEFAULTS } };
   let col = null;          // claude.ai db collection, once connected
   let mode = 'device';     // 'account' | 'device'
+  let approvals = Promise.resolve();
   const listeners = new Set();
 
   const docId = (kind, id) => `${kind}-${id}`;
@@ -129,6 +130,11 @@ export function createStore() {
     async entryExistsWithKey(key) { return [...S.entries.values()].some((e) => e.dedupeKey === key); },
 
     /* ---------- alerts ---------- */
+    withAlertApproval(action) {
+      const result = approvals.then(() => action(repo));
+      approvals = result.catch(() => {});
+      return result;
+    },
     async createAlert({ rawText, channel, status, reasons = [], parsed = null, entryId = null, dedupeKey = null }) {
       const a = { id: uuid(), rawText: String(rawText).slice(0, 4000), channel, status, reasons, parsed: copy(parsed), entryId, dedupeKey, receivedAt: now() };
       S.alerts.set(a.id, a); persist('alert', a, a.id);
@@ -136,7 +142,7 @@ export function createStore() {
     },
     async getAlert(id) { return copy(S.alerts.get(id) || null); },
     async listAlerts({ status, limit = 50 } = {}) {
-      return copy([...S.alerts.values()].filter((a) => !status || a.status === status).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)).slice(0, limit));
+      return copy([...S.alerts.values()].filter((a) => !status || a.status === status).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id)).slice(0, limit));
     },
     async pendingAlertWithKey(key) { return [...S.alerts.values()].some((a) => a.dedupeKey === key && a.status === 'pending'); },
     async setAlertStatus(id, status, entryId = null) {
