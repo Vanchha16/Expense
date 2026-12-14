@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, HandCoins, Home, KeyRound, List, Mic, Plus, Settings, Zap } from 'lucide-react';
-import { api, getCode, setCode, ApiError, PREVIEW } from './api.js';
+import { api, getCode, setCode, setAccountToken, ApiError, PREVIEW } from './api.js';
+import { AccountLogin } from './account.jsx';
 import { fmt, longDate } from './lib.js';
 import { EntryDetail } from './detail.jsx';
 import { Sheet, Toast } from './components.jsx';
@@ -53,6 +54,65 @@ function Login({ onDone, error }) {
 }
 
 export default function App() {
+  if (PREVIEW) return <Tracker />;
+  return <ServerApp />;
+}
+
+function ServerApp() {
+  const [state, setState] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    async function setup() {
+      const config = await api('GET', '/auth/config').catch((error) => {
+        if ([401, 404].includes(error.status)) return { mode: 'code' };
+        throw error;
+      });
+      if (config.mode === 'account') {
+        const { createClient } = await import('@supabase/supabase-js');
+        if (!active) return;
+        const { auth } = createClient(config.url, config.publicKey, { auth: { detectSessionInUrl: false } });
+        setCode('');
+        setAccountToken('');
+        setState({ auth, usernameDomain: config.usernameDomain });
+      } else if (active) {
+        setState({ auth: null });
+      }
+    }
+    setup().catch((error) => { if (active) setState({ error: error.message }); });
+    return () => { active = false; };
+  }, [attempt]);
+
+  if (!state) return <div className="login muted">Loading…</div>;
+  if (state.error) return <div className="login"><div className="card">
+    <p className="err" role="alert">{state.error}</p>
+    <button className="btn block" onClick={() => { setState(null); setAttempt((value) => value + 1); }}>Try again</button>
+  </div></div>;
+  return state.auth ? <AccountApp {...state} /> : <Tracker />;
+}
+
+function AccountApp({ auth, usernameDomain }) {
+  const [session, setSession] = useState(undefined);
+  useEffect(() => {
+    let lastUser;
+    const { data: { subscription } } = auth.onAuthStateChange((_event, next) => {
+      if (lastUser && next && lastUser !== next.user.id) {
+        setAccountToken('');
+        window.location.reload();
+        return;
+      }
+      lastUser = next?.user.id;
+      setAccountToken(next?.access_token || '');
+      setSession(next);
+    });
+    return () => subscription.unsubscribe();
+  }, [auth]);
+  if (session === undefined) return <div className="login muted">Loading…</div>;
+  if (!session) return <AccountLogin auth={auth} usernameDomain={usernameDomain} />;
+  return <Tracker key={session.user.id} account={{ auth, username: session.user.email.split('@')[0] }} />;
+}
+
+function Tracker({ account = null }) {
   const [meta, setMeta] = useState(null);
   const [authError, setAuthError] = useState('');
   const [needLogin, setNeedLogin] = useState(false);
@@ -83,10 +143,13 @@ export default function App() {
         setTab((current) => current === 'meetings' ? 'home' : current);
       }
     }).catch((e) => {
-      if (e instanceof ApiError && e.status === 401) { setNeedLogin(true); setAuthError(getCode() ? 'That access code did not work.' : ''); }
+      if (e instanceof ApiError && e.status === 401) {
+        if (account) account.auth.signOut({ scope: 'local' });
+        else { setNeedLogin(true); setAuthError(getCode() ? 'That access code did not work.' : ''); }
+      }
       else showToast(e.message);
     });
-  }, [version, showToast]);
+  }, [version, showToast, account?.auth]);
 
   const curMonth = meta?.today.slice(0, 7);
   useEffect(() => {
@@ -110,7 +173,12 @@ export default function App() {
     document.addEventListener('visibilitychange', onVis);
     const flush = () => { if (pendingDelete.current) api('DELETE', `/entries/${pendingDelete.current.id}`).catch(() => {}); };
     window.addEventListener('pagehide', flush);
-    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', flush); };
+    return () => {
+      clearTimeout(pendingDelete.timer);
+      clearTimeout(toastTimer.current);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', flush);
+    };
   }, [refresh]);
 
   const visible = (list) => (list || []).filter((e) => !hidden.has(e.id));
@@ -216,8 +284,14 @@ export default function App() {
           {tab === 'auto' && <AutoScreen meta={meta} version={version} view={autoView} setView={setAutoView} onOpen={openEntry} onChanged={refresh} toast={showToast}
             onReview={(a) => setSheet({ kind: 'alert', alert: a })} onEditRepeat={(r) => setSheet({ kind: 'repeat', item: r })} />}
           {tab === 'meetings' && showMeetings && <MeetingsScreen toast={showToast} />}
-          {tab === 'settings' && <SettingsScreen meta={meta} month={month} onChanged={refresh} toast={showToast}
-            signOut={() => { setCode(''); setMeta(null); setNeedLogin(true); }} />}
+          {tab === 'settings' && <SettingsScreen meta={meta} month={month} onChanged={refresh} toast={showToast} account={account}
+            signOut={async () => {
+              if (account) {
+                await finishDelete();
+                const { error } = await account.auth.signOut({ scope: 'local' });
+                if (error) showToast(error.message);
+              } else { setCode(''); setMeta(null); setNeedLogin(true); }
+            }} />}
         </main>
       </div>
 

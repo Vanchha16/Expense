@@ -5,6 +5,9 @@ export const setCode = (c) => { try { c ? localStorage.setItem(KEY, c) : localSt
 const BASE = import.meta.env.VITE_API_URL || '';
 // Preview build (npm run build:preview): no server; the API is answered inside the page.
 export const PREVIEW = import.meta.env.VITE_PREVIEW === '1';
+let accountToken = null;
+export const setAccountToken = (token) => { accountToken = token; };
+const bearer = () => `Bearer ${accountToken ?? getCode()}`;
 
 export class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -19,7 +22,7 @@ export async function api(method, path, body) {
   try {
     res = await fetch(BASE + '/api' + path, {
       method,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${getCode()}` },
+      headers: { 'content-type': 'application/json', authorization: bearer() },
       body: body === undefined ? undefined : JSON.stringify(body),
       keepalive: method === 'DELETE',
     });
@@ -48,11 +51,11 @@ export async function saveText(filename, text, { json = false } = {}) {
   return 'saved';
 }
 
-/** For non-JSON requests (raw audio upload, file downloads) that still need the access code. */
+/** For non-JSON requests such as raw audio uploads and file downloads. */
 export async function apiRaw(method, path, body, headers = {}) {
   let res;
   try {
-    res = await fetch(BASE + '/api' + path, { method, headers: { authorization: `Bearer ${getCode()}`, ...headers }, body });
+    res = await fetch(BASE + '/api' + path, { method, headers: { authorization: bearer(), ...headers }, body });
   } catch {
     throw new ApiError('Cannot reach the server. Check your connection.', 0);
   }

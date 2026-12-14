@@ -1,5 +1,10 @@
 project_id = "expense"
 
+[auth]
+enable_signup = false
+enable_anonymous_sign_ins = false
+minimum_password_length = 12
+
 [functions.expense-api]
-# The shared Expense API checks its access code and signed webhook headers.
+# The Expense API checks user sessions and validates its scheduled and webhook requests.
 verify_jwt = false

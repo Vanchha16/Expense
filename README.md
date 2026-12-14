@@ -21,6 +21,14 @@ server/   Node.js (Express) API + Telegram bot + scheduler, SQLite
 
 Apply the migrations in `supabase/migrations/` to a dedicated Supabase project. Set `APP_TOKEN` as an Edge Function secret and deploy `expense-api` using `supabase functions deploy expense-api --project-ref <project-ref> --use-api` from the repository root. The function uses the built-in `SUPABASE_DB_URL` and stores the tracker data in a private PostgreSQL schema. Sign into the web app with `APP_TOKEN`.
 
+### Private accounts
+
+Push the Supabase Auth configuration to turn off public signup. In **Authentication → Users**, manually create users with **Auto Confirm User** enabled. For username `example-user`, use `example-user@expense-login.example.com` as the internal email and set a temporary password of at least 12 characters. Usernames use lowercase letters, digits, hyphens, and underscores, with a letter or digit at each end. Share the username and temporary password privately. The user can set a new password in **Settings → Account**. If they forget it, an administrator can set a new temporary password in Supabase.
+
+After deploying the account-aware frontend and function, run `SELECT expense_accounts.activate('<confirmed-owner-uuid>');` as the database owner. This one-time operation copies the existing shared ledger to the owner account and switches the hosted tracker to username login. Each account then has separate entries, alerts, recurring payments, loans, settings, and JSON backups. Telegram and SMS forwarding are configured for the owner account. The local Node server still uses its access code.
+
+`GET /api/auth/config` reports the current login mode. In account mode the app sends the signed Supabase access token as the bearer credential. Review the tenant-isolation check in [supabase/checks/expense_accounts.sql](supabase/checks/expense_accounts.sql).
+
 For scheduled repeat payments and summaries, set an `EXPENSE_CRON_SECRET` in the function and call `expense_private.configure_automation(function_url, cron_secret)` as the database owner with that same secret. The database stores the URL and secret in Vault. To enable Telegram, also configure the bot and webhook variables from [server/.env.example](server/.env.example). The hosted tracker includes backup and restore. Run the Node server for meeting recording and transcription.
 
 ## Vercel frontend

@@ -47,6 +47,7 @@ export function createApp({
   app.use(express.json({ limit: '100kb' }));
 
   app.get('/api/health', (req, res) => res.json({ ok: true }));
+  app.get('/api/auth/config', (req, res) => res.set('Cache-Control', 'no-store').json({ mode: 'code' }));
 
   /* ---------- SMS forwarders / shortcuts: POST an alert in ---------- */
   app.post('/api/ingest', express.text({ type: 'text/*', limit: '20kb' }), wrap(async (req, res) => {

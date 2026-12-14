@@ -1,0 +1,15 @@
+$kind: http-request
+name: Backup requires authentication
+order: 2000
+method: GET
+url: '{{baseUrl}}/api/backup'
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Unauthenticated callers cannot download records', () => {
+        pm.response.to.have.status(401);
+        pm.expect(pm.response.json()).to.have.property('error');
+      });
