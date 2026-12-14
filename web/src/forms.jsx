@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Landmark, Repeat, Trash2 } from 'lucide-react';
-import { Seg, Switch, useAsync } from './components.jsx';
+import { Seg, Spinner, Switch, useAsync } from './components.jsx';
 
 const TYPE_OPTS = [
   { value: 'out', label: 'Money out', cls: 'o', icon: <ArrowUpRight size={16} /> },
@@ -64,7 +64,7 @@ export function EntryForm({ initial, categories, recent, onSubmit, onDelete, sub
       </div>
       <p className="err" role="alert">{error}</p>
       <div className="actions">
-        <button className="btn" type="submit" disabled={busy}>{submitLabel}</button>
+        <button className="btn" type="submit" disabled={busy}>{busy ? <><Spinner />Saving…</> : submitLabel}</button>
         {onDelete && <button className="btn danger" type="button" onClick={onDelete} aria-label="Delete"><Trash2 size={18} /></button>}
       </div>
     </form>
@@ -114,7 +114,7 @@ export function RepeatForm({ initial, categories, onSubmit, onDelete, today }) {
       {initial.id && <Switch label="Active" hint="Turn off to pause without deleting" checked={v.active} onChange={set('active')} />}
       <p className="err" role="alert">{error}</p>
       <div className="actions">
-        <button className="btn" type="submit" disabled={busy}>{initial.id ? 'Save changes' : 'Add repeat payment'}</button>
+        <button className="btn" type="submit" disabled={busy}>{busy ? <><Spinner />Saving…</> : initial.id ? 'Save changes' : 'Add repeat payment'}</button>
         {onDelete && (
           <button className="btn danger" type="button" onClick={() => (sure ? onDelete() : setSure(true))} aria-label={sure ? 'Tap again to delete' : 'Delete'}>
             <Trash2 size={18} />{sure && 'Tap again to delete'}

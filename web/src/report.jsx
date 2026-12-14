@@ -31,7 +31,9 @@ export function MorningReport({ meta, version }) {
         </button>
         <button type="button" className="icon-btn x" aria-label="Hide until tomorrow" onClick={hide}><X size={16} /></button>
       </div>
-      {open && <pre className="report-body">{body.join('\n').trim()}</pre>}
+      <div className={`report-clip${open ? ' open' : ''}`} aria-hidden={!open}>
+        <div><pre className="report-body">{body.join('\n').trim()}</pre></div>
+      </div>
     </section>
   );
 }

@@ -9,7 +9,7 @@ import { BackupControls } from './backup.jsx';
 import { fmt, signed, sums, usedCurs, CURS, longDate, monthName, parseYmd, shiftMonth, toCsv, describeRepeat, dayName } from './lib.js';
 import { LoansHomeCard } from './loans.jsx';
 import { MorningReport } from './report.jsx';
-import { Amount, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, MonthPicker, Seg, Switch, useAsync } from './components.jsx';
+import { Amount, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, LoadFailure, LoadingState, MonthPicker, Seg, Spinner, Switch, useAsync } from './components.jsx';
 
 const shortDate = (s) => parseYmd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const curName = (c) => (c === 'USD' ? 'USD' : 'Riel');
@@ -28,86 +28,90 @@ export function HomeScreen({ meta, monthEntries, version, onOpen, goReview, goHi
   }, [version]);
 
   return (
-    <>
-      <section className="card today" aria-labelledby="today-l">
-        <div className="row-between">
-          <span className="muted small" id="today-l">Net today</span>
-          <span className="muted small">{todayList.length} {todayList.length === 1 ? 'payment' : 'payments'}</span>
-        </div>
-        <div className="today-net">
-          {curs.map((c) => {
-            const net = s[c].in - s[c].out;
-            return <div key={c} className={`num ${net < 0 ? 'out' : net > 0 ? 'in' : ''}`}>{signed(net, c)}</div>;
-          })}
-        </div>
-        <div className="split">
-          <div>
-            <span className="split-l"><ArrowDownLeft size={14} className="in" aria-hidden="true" />Money in</span>
-            {curs.map((c) => <b key={c} className="num">{fmt(s[c].in, c)}</b>)}
+    <div className="dashboard">
+      <div className="dashboard-overview">
+        <section className="card today" aria-labelledby="today-l">
+          <div className="row-between">
+            <h2 id="today-l">Net today</h2>
+            <span className="today-count">{todayList.length} {todayList.length === 1 ? 'payment' : 'payments'}</span>
           </div>
-          <div>
-            <span className="split-l"><ArrowUpRight size={14} className="out" aria-hidden="true" />Money out</span>
-            {curs.map((c) => <b key={c} className="num">{fmt(s[c].out, c)}</b>)}
+          <div className="today-net">
+            {curs.map((c) => {
+              const net = s[c].in - s[c].out;
+              return <div key={c} className={`num ${net < 0 ? 'out' : net > 0 ? 'in' : ''}`}>{signed(net, c)}</div>;
+            })}
           </div>
+          <div className="split">
+            <div className="today-in">
+              <span className="split-l"><ArrowDownLeft size={14} className="in" aria-hidden="true" />Money in</span>
+              {curs.map((c) => <b key={c} className="num">{fmt(s[c].in, c)}</b>)}
+            </div>
+            <div className="today-out">
+              <span className="split-l"><ArrowUpRight size={14} className="out" aria-hidden="true" />Money out</span>
+              {curs.map((c) => <b key={c} className="num">{fmt(s[c].out, c)}</b>)}
+            </div>
+          </div>
+        </section>
+
+        {meta.pendingAlerts > 0 && (
+          <button type="button" className="banner" onClick={goReview}>
+            <AlertTriangle size={18} aria-hidden="true" />
+            <span>{meta.pendingAlerts} bank {meta.pendingAlerts === 1 ? 'alert needs' : 'alerts need'} a quick check</span>
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        )}
+
+        <MorningReport meta={meta} version={version} />
+
+        <div className="sec-h"><h2>{monthName(today.slice(0, 7)).split(' ')[0]} so far</h2></div>
+        <div className="card tbl">
+          <div className="tr th"><span /><span>In</span><span>Out</span><span>Net</span></div>
+          {mCurs.map((c) => (
+            <div className="tr num" key={c}>
+              <span className="muted">{curName(c)}</span>
+              <span>{fmt(m[c].in, c)}</span>
+              <span>{fmt(m[c].out, c)}</span>
+              <b className={m[c].in - m[c].out < 0 ? 'out' : 'in'}>{signed(m[c].in - m[c].out, c)}</b>
+            </div>
+          ))}
         </div>
-      </section>
-
-      {meta.pendingAlerts > 0 && (
-        <button type="button" className="banner" onClick={goReview}>
-          <AlertTriangle size={18} aria-hidden="true" />
-          <span>{meta.pendingAlerts} bank {meta.pendingAlerts === 1 ? 'alert needs' : 'alerts need'} a quick check</span>
-          <ChevronRight size={18} aria-hidden="true" />
-        </button>
-      )}
-
-      <MorningReport meta={meta} version={version} />
-
-      <div className="sec-h"><h2>{monthName(today.slice(0, 7)).split(' ')[0]} so far</h2></div>
-      <div className="card tbl">
-        <div className="tr th"><span /><span>In</span><span>Out</span><span>Net</span></div>
-        {mCurs.map((c) => (
-          <div className="tr num" key={c}>
-            <span className="muted">{curName(c)}</span>
-            <span>{fmt(m[c].in, c)}</span>
-            <span>{fmt(m[c].out, c)}</span>
-            <b className={m[c].in - m[c].out < 0 ? 'out' : 'in'}>{signed(m[c].in - m[c].out, c)}</b>
-          </div>
-        ))}
       </div>
 
-      <LoansHomeCard version={version} onOpen={goLoans} />
-
-      {upcoming.length > 0 && (
-        <>
-          <div className="sec-h"><h2>Coming up</h2><button type="button" className="link" onClick={goRepeat}>All repeats</button></div>
-          <div className="list">
-            {upcoming.map((r) => (
-              <button type="button" className="entry" key={r.id} onClick={goRepeat}>
-                <CatIcon cat={r.cat} type={r.type} />
-                <span className="mid"><span className="t">{r.name}</span><span className="d"><span className="src"><Repeat size={12} />{dayName(r.nextDate, today) === 'Today' ? 'Today' : shortDate(r.nextDate)}</span><span className="dt">{describeRepeat(r)}</span></span></span>
-                <Amount e={r} className="a" />
-              </button>
-            ))}
+      <div className="dashboard-activity">
+        <div className="sec-h"><h2>Recent payments</h2>{monthEntries.length > 0 && <button type="button" className="link" onClick={goHistory}>See all <ChevronRight size={15} aria-hidden="true" /></button>}</div>
+        {monthEntries.length ? <DayList list={monthEntries.slice(0, 8)} today={today} onOpen={onOpen} /> : (
+          <div className="card empty">
+            <span className="empty-mark"><Inbox size={24} aria-hidden="true" /></span>
+            <p>No payments this month yet.</p>
+            <button type="button" className="btn" onClick={onAdd}><Plus size={18} />Add a payment</button>
           </div>
-        </>
-      )}
+        )}
 
-      <div className="sec-h"><h2>Recent</h2>{monthEntries.length > 0 && <button type="button" className="link" onClick={goHistory}>See all</button>}</div>
-      {monthEntries.length ? <DayList list={monthEntries.slice(0, 8)} today={today} onOpen={onOpen} /> : (
-        <div className="card empty">
-          <Inbox size={28} aria-hidden="true" />
-          <p>No payments this month yet.</p>
-          <button type="button" className="btn" onClick={onAdd}><Plus size={18} />Add your first one</button>
-        </div>
-      )}
-    </>
+        <LoansHomeCard version={version} onOpen={goLoans} />
+
+        {upcoming.length > 0 && (
+          <>
+            <div className="sec-h"><h2>Coming up</h2><button type="button" className="link" onClick={goRepeat}>All repeats</button></div>
+            <div className="list">
+              {upcoming.map((r) => (
+                <button type="button" className="entry" key={r.id} onClick={goRepeat}>
+                  <CatIcon cat={r.cat} type={r.type} />
+                  <span className="mid"><span className="t">{r.name}</span><span className="d"><span className="src"><Repeat size={12} />{dayName(r.nextDate, today) === 'Today' ? 'Today' : shortDate(r.nextDate)}</span><span className="dt">{describeRepeat(r)}</span></span></span>
+                  <Amount e={r} className="a" />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
 /* ======================= History ======================= */
 const FILTERS = [['all', 'All'], ['out', 'Money out'], ['in', 'Money in'], ['bank', 'Bank alerts'], ['repeat', 'Repeat'], ['manual', 'Added by me']];
 
-export function HistoryScreen({ meta, month, setMonth, entries, onOpen }) {
+export function HistoryScreen({ meta, month, setMonth, entries, onOpen, loading, error, onRetry }) {
   const [q, setQ] = useState('');
   const [f, setF] = useState('all');
   const list = useMemo(() => {
@@ -132,14 +136,15 @@ export function HistoryScreen({ meta, month, setMonth, entries, onOpen }) {
           {CURS.filter((c) => s[c].n).map((c) => <span key={c}>{s[c].in ? <span className="in"> +{fmt(s[c].in, c)}</span> : null}{s[c].out ? <span className="out"> −{fmt(s[c].out, c)}</span> : null}</span>)}
         </p>
       )}
-      {list.length ? <DayList list={list} today={meta.today} onOpen={onOpen} />
+      {loading ? (error ? <LoadFailure message={error} onRetry={onRetry} /> : <LoadingState label="Loading payments…" />)
+        : list.length ? <DayList list={list} today={meta.today} onOpen={onOpen} />
         : <p className="empty">{entries.length ? 'Nothing matches.' : `Nothing in ${monthName(month)}.`}</p>}
     </>
   );
 }
 
 /* ======================= Stats ======================= */
-export function StatsScreen({ meta, month, setMonth, entries }) {
+export function StatsScreen({ meta, month, setMonth, entries, loading, error, onRetry }) {
   const rate = meta.settings.rate;
   const [prev, setPrev] = useState(null);
   useEffect(() => { setPrev(null); api('GET', `/entries?month=${shiftMonth(month, -1)}`).then(setPrev).catch(() => setPrev([])); }, [month]);
@@ -180,7 +185,8 @@ export function StatsScreen({ meta, month, setMonth, entries }) {
   return (
     <>
       <MonthPicker month={month} setMonth={setMonth} max={meta.today.slice(0, 7)} />
-      {!entries.length ? <p className="empty">No payments in {monthName(month)}.</p> : (
+      {loading ? (error ? <LoadFailure message={error} onRetry={onRetry} /> : <LoadingState label="Loading month totals…" layout="overview" />)
+        : !entries.length ? <p className="empty">No payments in {monthName(month)}.</p> : (
         <>
           <div className="card tbl" style={{ marginTop: 14 }}>
             <div className="tr th"><span /><span>In</span><span>Out</span><span>Net</span></div>
@@ -297,8 +303,10 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
   const [paste, setPaste] = useState('');
   const [page, setPage] = useState(1);
   const [review, setReview] = useState(null);
+  const [reviewPending, setReviewPending] = useState(true);
   const [reviewError, setReviewError] = useState('');
   const [selection, setSelection] = useState(null);
+  const [approvalAction, setApprovalAction] = useState(null);
   const req = useAsync();
   const approval = useAsync();
   const tg = meta.telegram;
@@ -307,11 +315,14 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
 
   useEffect(() => {
     let active = true;
+    setReviewPending(true);
     setReviewError('');
     api('GET', `/alerts/review?page=${page}`).then((data) => {
       if (active) setReview(data);
     }).catch((error) => {
       if (active) setReviewError(error.message);
+    }).finally(() => {
+      if (active) setReviewPending(false);
     });
     return () => { active = false; };
   }, [page, version]);
@@ -322,6 +333,7 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
   });
 
   const approve = (all) => approval.run(async () => {
+    setApprovalAction(all ? 'all' : 'selected');
     try {
       const choice = all ? { all: true } : { ids: selected };
       const result = await api('POST', '/alerts/approve', { ...choice, snapshot: review.snapshot });
@@ -347,19 +359,20 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
     <>
       <h2>Needs a check</h2>
       {review?.readyCount > 0 && (
-        <div className="review-actions">
-          <button type="button" className="btn sm" onClick={() => approve(false)} disabled={!selected.length || approval.busy}>
-            Approve selected ({selected.length})
+        <div className="review-actions" aria-busy={approval.busy}>
+          <button type="button" className="btn sm" onClick={() => approve(false)} disabled={!selected.length || approval.busy || reviewPending}>
+            {approval.busy && approvalAction === 'selected' ? <><Spinner />Approving…</> : `Approve selected (${selected.length})`}
           </button>
-          <button type="button" className="btn sm ghost" onClick={() => approve(true)} disabled={approval.busy}>
-            Approve all ready ({review.readyCount})
+          <button type="button" className="btn sm ghost" onClick={() => approve(true)} disabled={approval.busy || reviewPending}>
+            {approval.busy && approvalAction === 'all' ? <><Spinner />Approving…</> : `Approve all ready (${review.readyCount})`}
           </button>
           {selected.length > 0 && <button type="button" className="btn sm ghost" onClick={() => setSelection(null)} disabled={approval.busy}>Clear selection</button>}
         </div>
       )}
-      {(reviewError || approval.error) && <p className="err" role="alert">{reviewError || approval.error}</p>}
+      {reviewError ? <LoadFailure message={reviewError} onRetry={onChanged} />
+        : approval.error && <p className="err" role="alert">{approval.error}</p>}
       {pending.length ? (
-        <div className="list">
+        <div className="list" aria-busy={reviewPending}>
           {pending.map((a) => (
             <div className="review-row" key={a.id}>
               {a.canApprove ? <label className="review-checkbox">
@@ -372,7 +385,7 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
                   <span className="t">{a.parsed?.amount ? fmt(a.parsed.amount, a.parsed.cur || 'USD') : 'Amount not found'}</span>
                   <span className="d">
                     <span className="src">{a.parsed?.bank || 'Alert'}</span>
-                    {directionLabels[a.parsed?.type] && <span className="src">{directionLabels[a.parsed.type]}</span>}
+                    {directionLabels[a.parsed?.type] && <span className={`src direction-${a.parsed.type}`}>{directionLabels[a.parsed.type]}</span>}
                     {a.canApprove ? <span className="dt">{shortDate(a.parsed.date)}</span> : <span className="dt">{a.reasons[0]}</span>}
                   </span>
                   {a.canApprove && a.parsed.counterparty && <span className="d"><span className="dt">{a.parsed.counterparty}</span></span>}
@@ -382,12 +395,12 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
             </div>
           ))}
         </div>
-      ) : !reviewError && <p className="muted small" style={{ margin: '0 4px' }}>{review ? 'All clear. Nothing waiting.' : 'Loading alerts…'}</p>}
+      ) : !reviewError && (review ? <p className="muted small" style={{ margin: '0 4px' }}>All clear. Nothing waiting.</p> : <LoadingState label="Loading alerts…" />)}
       {review?.pages > 1 && (
         <div className="review-pages">
-          <button type="button" className="btn sm ghost" onClick={() => setPage(review.page - 1)} disabled={review.page === 1 || approval.busy}>Previous</button>
-          <span className="muted small">Page {review.page} of {review.pages}</span>
-          <button type="button" className="btn sm ghost" onClick={() => setPage(review.page + 1)} disabled={review.page === review.pages || approval.busy}>Next</button>
+          <button type="button" className="btn sm ghost" onClick={() => setPage(review.page - 1)} disabled={review.page === 1 || approval.busy || reviewPending}>Previous</button>
+          <span className="muted small" aria-live="polite">{reviewPending ? 'Loading page…' : `Page ${review.page} of ${review.pages}`}</span>
+          <button type="button" className="btn sm ghost" onClick={() => setPage(review.page + 1)} disabled={review.page === review.pages || approval.busy || reviewPending}>Next</button>
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, X, Utensils, Coffee, Car, Smartphone, Receipt, Home,
   ShoppingBag, HeartPulse, Users, ArrowLeftRight, Briefcase, Laptop, Store, Gift, RotateCcw, Circle, Landmark, Repeat, HandCoins,
@@ -31,23 +31,79 @@ export function Seg({ value, onChange, options, label, className = '' }) {
   );
 }
 
-export function Sheet({ title, onClose, children }) {
+export function Spinner() {
+  return <span className="spinner" aria-hidden="true" />;
+}
+
+export function LoadingState({ label, layout = 'rows' }) {
+  return (
+    <div className={`loading-state loading-${layout}`} role="status">
+      <span className="loading-label"><Spinner />{label}</span>
+      <div className="skeleton-stack" aria-hidden="true">
+        {layout !== 'rows' && <div className="skeleton-overview">
+          <span className="skeleton sk-heading" />
+          <span className="skeleton sk-total" />
+          <div className="skeleton-pair"><span className="skeleton" /><span className="skeleton" /></div>
+        </div>}
+        <div className="skeleton-list">
+          {[0, 1, 2].map((row) => <div className="skeleton-row" key={row}>
+            <span className="skeleton sk-icon" />
+            <span className="skeleton sk-text" />
+            <span className="skeleton sk-amount" />
+          </div>)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function LoadFailure({ message, onRetry }) {
+  return (
+    <div className="card load-failure">
+      <p role="alert">{message}</p>
+      <button type="button" className="btn ghost" onClick={onRetry}>Try again</button>
+    </div>
+  );
+}
+
+export function Sheet({ title, onClose, canClose = true, children }) {
   const ref = useRef(null);
+  const closeAction = useRef({ onClose, canClose });
+  const closeTimer = useRef(null);
+  const [closing, setClosing] = useState(false);
+  useEffect(() => { closeAction.current = { onClose, canClose }; }, [onClose, canClose]);
+  const requestClose = useCallback(() => {
+    if (!closeAction.current.canClose || closeTimer.current !== null) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      closeAction.current.onClose();
+      return;
+    }
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => closeAction.current.onClose(), 160);
+  }, []);
+
   useEffect(() => {
     const prev = document.activeElement;
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const previousOverflow = document.body.style.overflow;
+    const onKey = (e) => { if (e.key === 'Escape') requestClose(); };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     ref.current?.querySelector('input, select, textarea, button:not(.close)')?.focus({ preventScroll: true });
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev?.focus?.(); };
-  }, [onClose]);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+      document.body.style.overflow = previousOverflow;
+      prev?.focus?.({ preventScroll: true });
+    };
+  }, [requestClose]);
   return (
-    <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={`scrim${closing ? ' closing' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <div className="grab" />
         <div className="sheet-h">
           <h2>{title}</h2>
-          <button type="button" className="icon-btn close" onClick={onClose} aria-label="Close"><X size={20} /></button>
+          <button type="button" className="icon-btn close" onClick={requestClose} disabled={!canClose || closing} aria-label="Close"><X size={20} /></button>
         </div>
         {children}
       </div>
