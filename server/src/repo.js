@@ -40,7 +40,7 @@ const mapLoan = (r, pays) => ({
 
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
 
-async function insertBackupRows(connection, table, columns, rows) {
+async function insertRows(connection, table, columns, rows) {
   if (!rows.length) return;
   const rowSize = rows[0].length;
   const batchSize = Math.floor(900 / rowSize);
@@ -125,21 +125,21 @@ export function createSqlRepo(driver, db) {
         await execute('DELETE FROM alerts');
         await execute('DELETE FROM entries');
         await execute('DELETE FROM recurring');
-        await insertBackupRows(connection, 'entries',
+        await insertRows(connection, 'entries',
           'id, date, time, type, amount, cur, cat, note, source, bank, counterparty, ref, recurring_id, dedupe_key, created_at, updated_at',
           entries.map((e) => [e.id, e.date, e.time, e.type, e.amount, e.cur, e.cat, e.note, e.source, e.bank, e.counterparty,
             e.ref, e.recurringId, e.dedupeKey, e.createdAt, e.updatedAt]));
-        await insertBackupRows(connection, 'alerts',
+        await insertRows(connection, 'alerts',
           'id, raw_text, channel, status, reasons, parsed, entry_id, dedupe_key, received_at',
           alerts.map((a) => [a.id, a.rawText, a.channel, a.status, a.reasons.join('\n'), a.parsed && JSON.stringify(a.parsed),
             a.entryId, a.dedupeKey, a.receivedAt]));
-        await insertBackupRows(connection, 'recurring',
+        await insertRows(connection, 'recurring',
           'id, name, type, amount, cur, cat, note, freq, every_n, anchor_day, start_date, end_date, next_date, active',
           recurring.map((r) => [r.id, r.name, r.type, r.amount, r.cur, r.cat, r.note, r.freq, r.every, r.anchorDay,
             r.startDate, r.endDate, r.nextDate, r.active]));
-        await insertBackupRows(connection, 'loans', 'id, person, dir, amount, cur, date, due_date, note, entry_id, created_at',
+        await insertRows(connection, 'loans', 'id, person, dir, amount, cur, date, due_date, note, entry_id, created_at',
           loans.map((l) => [l.id, l.person, l.dir, l.amount, l.cur, l.date, l.dueDate, l.note, l.entryId, l.createdAt]));
-        await insertBackupRows(connection, 'loan_payments', 'id, loan_id, date, amount, note, entry_id, created_at',
+        await insertRows(connection, 'loan_payments', 'id, loan_id, date, amount, note, entry_id, created_at',
           loans.flatMap((l) => l.payments.map((p) => [p.id, l.id, p.date, p.amount, p.note, p.entryId, p.createdAt])));
         await writeSettings(connection, settings);
         return backupCounts(data);
@@ -193,6 +193,31 @@ export function createSqlRepo(driver, db) {
     },
 
     /* ---------- bank alerts ---------- */
+    async queueWingStatement(transactions) {
+      return driver.transaction('write', async (connection) => {
+        const unique = [...new Map(transactions.map((row) => [row.dedupeKey, row])).values()];
+        let queued = 0;
+        for (let offset = 0; offset < unique.length; offset += 400) {
+          const batch = unique.slice(offset, offset + 400);
+          const keys = batch.map(({ dedupeKey }) => dedupeKey);
+          const parameters = keys.map(() => '?').join(',');
+          const seen = await connection.query(`SELECT dedupe_key FROM entries WHERE dedupe_key IN (${parameters})
+            UNION SELECT dedupe_key FROM alerts WHERE dedupe_key IN (${parameters})`, [...keys, ...keys]);
+          const existing = new Set(seen.map(({ dedupe_key }) => dedupe_key));
+          const rows = batch.filter(({ dedupeKey }) => !existing.has(dedupeKey))
+            .map(({ type, cents, cur, date, time, note, dedupeKey }) => {
+              const amount = cents / 100;
+              const parsed = { bank: 'Wing', type, amount, cur, date, time, cat: 'Other', counterparty: note, dedupeKey };
+              const rawText = `Wing statement · ${date} ${time} · ${type === 'in' ? 'Money in' : 'Money out'} · ${amount} ${cur}\n${note}`;
+              const reason = 'Review this statement transaction before logging it.';
+              return [crypto.randomUUID(), rawText, 'telegram', 'pending', reason, JSON.stringify(parsed), dedupeKey];
+            });
+          await insertRows(connection, 'alerts', 'id, raw_text, channel, status, reasons, parsed, dedupe_key', rows);
+          queued += rows.length;
+        }
+        return queued;
+      });
+    },
     async createAlert({ rawText, channel, status, reasons = [], parsed = null, entryId = null, dedupeKey = null }) {
       const id = crypto.randomUUID();
       await run('INSERT INTO alerts (id, raw_text, channel, status, reasons, parsed, entry_id, dedupe_key) VALUES (?,?,?,?,?,?,?,?)',
