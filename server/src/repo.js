@@ -78,6 +78,7 @@ export function createSqlRepo(driver, db) {
       summaryEnabled: s.summaryEnabled === '1',
       summaryTime: isHm(s.summaryTime) ? s.summaryTime : '00:00',
       lastSummaryDate: s.lastSummaryDate,
+      telegramMenu: s.telegramMenu || '', // "chatId:messageId" of the bot's menu message
     };
   }
 
@@ -95,6 +96,7 @@ export function createSqlRepo(driver, db) {
       out.summaryTime = patch.summaryTime;
     }
     if (patch.lastSummaryDate !== undefined) out.lastSummaryDate = String(patch.lastSummaryDate);
+    if (patch.telegramMenu !== undefined) out.telegramMenu = String(patch.telegramMenu);
     for (const [k, v] of Object.entries(out)) {
       await connection.execute('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [k, v]);
     }
