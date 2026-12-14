@@ -193,6 +193,9 @@ export function createSqlRepo(driver, db) {
     },
 
     /* ---------- bank alerts ---------- */
+    withAlertApproval(action) {
+      return driver.transaction('write', (connection) => action(createSqlRepo(connection)));
+    },
     async queueWingStatement(transactions) {
       return driver.transaction('write', async (connection) => {
         const unique = [...new Map(transactions.map((row) => [row.dedupeKey, row])).values()];
@@ -230,8 +233,8 @@ export function createSqlRepo(driver, db) {
     },
     async listAlerts({ status, limit = 50 } = {}) {
       const rows = status
-        ? await q('SELECT * FROM alerts WHERE status = ? ORDER BY received_at DESC LIMIT ?', [status, limit])
-        : await q('SELECT * FROM alerts ORDER BY received_at DESC LIMIT ?', [limit]);
+        ? await q('SELECT * FROM alerts WHERE status = ? ORDER BY received_at DESC, id DESC LIMIT ?', [status, limit])
+        : await q('SELECT * FROM alerts ORDER BY received_at DESC, id DESC LIMIT ?', [limit]);
       return rows.map(mapAlert);
     },
     async pendingAlertWithKey(key) {

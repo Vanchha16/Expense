@@ -1,0 +1,18 @@
+$kind: http-request
+name: Get alerts eligible for approval
+order: 1000
+method: GET
+url: '{{baseUrl}}/api/alerts/review'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Review returns a page and the count of all ready alerts', () => {
+        pm.response.to.have.status(200);
+        const review = pm.response.json();
+        pm.expect(review.alerts).to.be.an('array');
+        pm.expect(review.page).to.eql(1);
+        pm.expect(review.readyCount).to.be.within(0, review.pendingCount);
+        pm.expect(review.snapshot).to.match(/^[a-f0-9]{64}$/);
+        review.alerts.forEach((alert) => pm.expect(alert.canApprove).to.be.a('boolean'));
+      });

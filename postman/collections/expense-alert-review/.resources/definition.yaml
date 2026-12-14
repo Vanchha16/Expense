@@ -1,0 +1,8 @@
+$kind: collection
+name: Expense alert review
+variables:
+  baseUrl: 'http://127.0.0.1:4179'
+auth:
+  type: bearer
+  credentials:
+    token: '{{accessToken}}'

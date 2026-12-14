@@ -248,6 +248,14 @@ h3 { font-size: 13px; }
 .entry .dt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .entry .src { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 12px; font-weight: 600; color: var(--soft); background: var(--surface-2); border-radius: 6px; padding: 0 5px; line-height: 18px; }
 .entry .a { font-size: 15px; }
+.review-row { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: stretch; }
+.review-row + .review-row { border-top: 1px solid var(--line); }
+.review-row .entry { padding-left: 0; }
+.review-checkbox { display: grid; place-items: center; cursor: pointer; }
+.review-checkbox input { width: 19px; height: 19px; accent-color: var(--brand); }
+.review-actions, .review-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.review-actions { margin-bottom: 10px; }
+.review-pages { justify-content: space-between; margin-top: 10px; }
 .entry.static { cursor: default; }
 .entry.static:hover { background: none; }
 .entry.paused { opacity: .55; }

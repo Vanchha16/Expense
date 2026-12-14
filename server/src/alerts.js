@@ -1,6 +1,73 @@
 import { parseBankAlert } from './bankAlert.js';
 import { pickCategory } from './categorize.js';
+import { cleanEntry, roundAmount, ValidationError } from './model.js';
 import { localNow } from './time.js';
+
+const REVIEW_PAGE_SIZE = 50;
+
+function approvalFields(alert) {
+  const parsed = alert.parsed;
+  if (!parsed || (parsed.ok !== true && !String(parsed.dedupeKey || '').startsWith('statement:wing:'))) return null;
+  try {
+    const fields = cleanEntry({ ...parsed, note: parsed.counterparty || '' });
+    return roundAmount(fields.amount, fields.cur) > 0 ? fields : null;
+  } catch (error) {
+    if (error instanceof ValidationError) return null;
+    throw error;
+  }
+}
+
+async function getReview(repo) {
+  const pending = await repo.listAlerts({ status: 'pending', limit: Number.MAX_SAFE_INTEGER });
+  const ready = new Map();
+  for (const alert of pending) {
+    const fields = approvalFields(alert);
+    if (fields) ready.set(alert.id, { alert, fields });
+  }
+  // Only ready alerts affect the snapshot. Revalidate it before any bulk write.
+  const fingerprint = [...ready.keys()].sort().map((id) => {
+    const { alert, fields } = ready.get(id);
+    const { bank, counterparty, ref, dedupeKey } = alert.parsed;
+    return [id, fields, bank, counterparty, ref, alert.dedupeKey ?? dedupeKey];
+  });
+  const bytes = new TextEncoder().encode(JSON.stringify(fingerprint));
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  const snapshot = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return { pending, ready, snapshot };
+}
+
+export async function listAlertReview(repo, requestedPage) {
+  const { pending, ready, snapshot } = await getReview(repo);
+  const pages = Math.max(1, Math.ceil(pending.length / REVIEW_PAGE_SIZE));
+  const requested = Number(requestedPage);
+  const page = Number.isSafeInteger(requested) ? Math.max(1, Math.min(pages, requested)) : 1;
+  const start = (page - 1) * REVIEW_PAGE_SIZE;
+  const alerts = pending.slice(start, start + REVIEW_PAGE_SIZE).map((alert) => ({ ...alert, canApprove: ready.has(alert.id) }));
+  return { alerts, page, pages, pendingCount: pending.length, readyCount: ready.size, snapshot };
+}
+
+export async function approveAlerts(repo, body) {
+  const { all, ids, snapshot } = body || {};
+  const validSelection = Array.isArray(ids) && ids.length > 0 && ids.every((id) => typeof id === 'string' && id.length > 0);
+  if (typeof snapshot !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot)
+      || (all === true ? ids !== undefined : all !== undefined || !validSelection)) {
+    throw new ValidationError('Choose all ready transactions or select specific transactions.');
+  }
+  const approve = async (store) => {
+    const current = await getReview(store);
+    if (snapshot !== current.snapshot) return { error: 'The review list changed. Check the latest transactions and try again.' };
+    const targets = all ? [...current.ready.keys()] : [...new Set(ids)];
+    if (targets.some((id) => !current.ready.has(id))) throw new ValidationError('Select only transactions ready to approve.');
+    const result = { approved: 0, duplicates: 0 };
+    for (const id of targets) {
+      const response = await acceptAlert(store, id, current.ready.get(id).fields);
+      if (response?.entry) result.approved++;
+      else if (response?.alert.status === 'duplicate') result.duplicates++;
+    }
+    return result;
+  };
+  return repo.withAlertApproval ? repo.withAlertApproval(approve) : approve(repo);
+}
 
 /**
  * Takes one alert message from Telegram, an SMS forwarder or the paste box.
