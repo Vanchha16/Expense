@@ -207,6 +207,26 @@ test('Telegram: only the allowed chat is served; forwarded alerts are logged', a
   assert.match(sent[2].text, /TELEGRAM_CHAT_ID=555/);
 });
 
+test('Telegram buttons: tapping one runs its command, and the owner chat always gets the keyboard', async () => {
+  sent = [];
+  const msg = (chatId, text) => ({ update_id: 1, message: { chat: { id: chatId }, date: Math.floor(Date.now() / 1000), text } });
+  await bot.handleUpdate(msg(111, '/start'));
+  assert.match(sent[0].text, /Tap a button below/);
+  const rows = sent[0].reply_markup.keyboard.flat().map((b) => b.text);
+  assert.deepEqual(rows, ['📅 Today', '📆 Month', '⏳ Review', '🤝 Loans', '❓ Help']);
+  assert.equal(sent[0].reply_markup.is_persistent, true);
+  await bot.handleUpdate(msg(111, '📅 Today'));
+  assert.match(sent[1].text, /^Money today/);
+  await bot.handleUpdate(msg(111, '📆 Month'));
+  assert.match(sent[2].text, /month/i);
+  await bot.handleUpdate(msg(111, '🤝 Loans'));
+  assert.ok(sent[3].reply_markup);
+  // Not the owner's chat: no keyboard, even on the setup reply.
+  const open = new TelegramBot({ token: 'fake', chatIds: [], tz: TZ, repo, fetchImpl: fakeFetch });
+  await open.handleUpdate(msg(555, '/start'));
+  assert.equal(sent[4].reply_markup, undefined);
+});
+
 test('loans: lend, partial and full payback, money logged, delete cleans up', async () => {
   const today = localNow(TZ).date;
   const past = addDays(today, -10), due = addDays(today, -3);
