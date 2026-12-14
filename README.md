@@ -17,6 +17,12 @@ server/   Node.js (Express) API + Telegram bot + scheduler, SQLite
 
 **Put it online:** see [DEPLOY-RAILWAY.md](DEPLOY-RAILWAY.md) for step-by-step Railway setup from a phone.
 
+## Vercel frontend
+
+Run the Expense server with persistent storage first. In the Vercel project, set the **Root Directory** to `web` and set `EXPENSE_API_ORIGIN` to the server's HTTPS origin for Preview and Production. Use the origin only, without `/api` or credentials. Leave `VITE_API_URL` unset on Vercel so the browser uses the same-origin proxy in [web/vercel.ts](web/vercel.ts).
+
+Vercel builds and serves the web app and forwards `/api/*` and `/telegram/webhook` to the server. The server keeps the SQLite database, access code, and Telegram and repeat-payment scheduler.
+
 ## Run it locally
 
 You only need **Node.js 22.13 or newer**. The database is SQLite, built into Node, so there's no database server to install. All data is kept in one file, `server/data/money.db`, which is created on first start.
