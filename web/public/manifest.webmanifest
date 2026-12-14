@@ -1,0 +1,3 @@
+{ "name": "Money in and out", "short_name": "Money", "start_url": "/", "display": "standalone",
+  "background_color": "#f3f7fc", "theme_color": "#1e90ff",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

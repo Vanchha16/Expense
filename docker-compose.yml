@@ -1,0 +1,13 @@
+# Runs the app with its SQLite database kept in a Docker volume. Secrets come from ./.env (copy server/.env.example).
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DB_PATH: /data/money.db
+    ports: ["4000:4000"]
+    volumes: [data:/data]
+volumes:
+  data:

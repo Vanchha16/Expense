@@ -1,60 +1,135 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Money in and out
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A personal tracker for daily money in and out, in USD and riel, built for a phone. It adds three automations:
 
-## About Laravel
+1. **Bank alerts**: forward ABA or ACLEDA payment alerts to your Telegram bot, send SMS alerts from a forwarding app, or paste them in. The app reads the amount, currency, direction, date and time, the other party and the transaction id. Alerts it can't read fully wait in **Automations → Bank alerts** for you to check.
+2. **Repeat payments**: rent, phone top-up, salary and so on are added on their dates automatically: daily, weekly, monthly or yearly, every N periods, with an optional end date.
+3. **Daily summary**: once a day the bot sends you the day's money in and out, top spending, the month so far, loans that are due and any alerts waiting for review. By default it goes out at 00:00 with the whole day that just ended, so it's waiting for you in the morning. Any time before 06:00 works this way; a later time (for example 21:00) reports that same day so far.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+It keeps everything the old version had: in/out entries with amount, USD or riel kept apart unless you set an exchange rate, category, note, edit and delete (with undo), day and month totals, spending by category, and CSV export.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+```
+web/      React (Vite) app, mobile first, light and dark themes
+server/   Node.js (Express) API + Telegram bot + scheduler, SQLite
+```
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+**Continuing the project:** see [CONTINUE.md](CONTINUE.md).
 
-## Learning Laravel
+**Put it online:** see [DEPLOY-RAILWAY.md](DEPLOY-RAILWAY.md) for step-by-step Railway setup from a phone.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+## Run it locally
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+You only need **Node.js 22.13 or newer**. The database is SQLite, built into Node, so there's no database server to install. All data is kept in one file, `server/data/money.db`, which is created on first start.
 
-## Laravel Sponsors
+```bash
+# 1. API
+cd server
+cp .env.example .env        # set APP_TOKEN at least
+npm install
+npm run dev                 # http://localhost:4000
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+# 2. web app (in another terminal)
+cd web
+npm install
+npm run dev                 # http://localhost:5173, sign in with your APP_TOKEN
+```
 
-### Premium Partners
+To run as one process, run `npm run build` in `web/`. The API then serves the built app at http://localhost:4000.
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+With Docker: copy `server/.env.example` to `.env` in the project root, set `APP_TOKEN`, then run `docker compose up --build`. The database file is kept in a Docker volume called `data`.
 
-## Contributing
+**Backups:** copy `money.db` somewhere safe. With the app running, use `sqlite3 data/money.db ".backup backup.db"`, or stop the app and copy the file.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## Configuration
 
-## Code of Conduct
+All secrets live in environment variables (`.env`, which git ignores). None are in the code.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+| Variable | What it is |
+|---|---|
+| `APP_TOKEN` | Access code for the web app. Required in production. Generate one: `node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"` |
+| `INGEST_TOKEN` | Optional, separate token for SMS-forwarder apps posting to `/api/ingest` |
+| `DB_PATH` | Where the SQLite file lives. Default `data/money.db` in the server folder |
+| `APP_TZ` | Time zone for dates, the schedule and the summary. Default `Asia/Phnom_Penh` |
+| `TELEGRAM_BOT_TOKEN` | Your bot's token from @BotFather |
+| `TELEGRAM_CHAT_ID` | Your chat id. Only these chats are served (comma-separate several) |
+| `TELEGRAM_MODE` | `polling` (default, needs no public URL), `webhook`, or `off` |
+| `TELEGRAM_WEBHOOK_SECRET` | Webhook mode only |
+| `CORS_ORIGIN` | Only if the web app is hosted on a different domain from the API (then build the web app with `VITE_API_URL=https://your-api`) |
 
-## Security Vulnerabilities
+Exchange rate, default currency, auto-logging alerts, and the summary time and on/off switch are set in the app.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Connecting Telegram
 
-## License
+1. In Telegram, ask **@BotFather** for a new bot (`/newbot`) and put its token in `TELEGRAM_BOT_TOKEN`.
+2. Start the server, open your bot and send `/start`. While no chat id is set, the bot replies with your chat id. Put it in `TELEGRAM_CHAT_ID` and restart.
+3. Forward any ABA or ACLEDA alert to the bot. It replies with what it logged, or says the alert is waiting for review.
+   Bot commands: `/today`, `/month`, `/review`.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
-# Expense
+The bot can't read your bank's own Telegram chat directly, because Telegram doesn't let bots see other chats or other bots' messages. **Forwarding** is the reliable way in. On a phone: long-press the alert, then Forward.
+
+**Webhook mode** (optional, when the server has a public HTTPS URL): set `TELEGRAM_MODE=webhook` and `TELEGRAM_WEBHOOK_SECRET`, then register the webhook once:
+`curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" -d url=https://YOUR-DOMAIN/telegram/webhook -d secret_token=$TELEGRAM_WEBHOOK_SECRET`
+
+## Forwarding SMS alerts
+
+Any SMS-forwarder app (Android) or iOS Shortcut that can make an HTTP POST works:
+
+```
+POST https://YOUR-DOMAIN/api/ingest
+X-Ingest-Token: <INGEST_TOKEN>        (or ?token=<INGEST_TOKEN> if the app can't set headers)
+Content-Type: application/json
+{"text": "<the SMS text>"}
+```
+
+Plain-text bodies and the `message`, `body` and `msg` field names are accepted too.
+
+## How alerts are read
+
+`server/src/bankAlert.js` doesn't depend on one exact message template. It looks for:
+
+- **One amount with a currency** (`$`, `USD`, `KHR`, `៛`, riel). Balances, fees and limits are ignored. Two different amounts → review.
+- **Direction words**: *received, credited, paid by, from … to your account* → in; *paid to, you paid, debited, transferred to, withdrawal, purchase, top up* → out. A few Khmer words are included, and Khmer digits are converted. No direction, or conflicting words → review.
+- **Date and time** in the usual formats (`13/12/2026`, `13-Dec-2026`, `Dec 13, 09:41 AM`, `2026-12-13 14:22`). If the alert has none, the time the message was originally sent is used.
+- **The other party** (*paid by X*, *to X*, *from X*), which is used for the category and saved as the note.
+- **Transaction id** (*Trx. ID*, *Ref*). The same alert sent twice is logged only once.
+
+Categories: an alert from a payee you've categorized before gets the same category, so correcting one teaches it. Otherwise simple keyword rules apply (Grab → Transport, Cellcard/Smart/Metfone → Phone and internet, and so on), and anything else is set to **Transfer**.
+
+**Important:** the sample alerts in `server/test/bankAlert.test.js` were written to *resemble* ABA and ACLEDA alerts. They are not copies of real ones. Paste a few of your real alerts into **Automations → Paste an alert** first, with **Log readable alerts straight away** switched off, to check how they're read. Then add redacted copies as test cases if any wording needs tuning.
+
+## Repeat payments
+
+- A new repeat payment starts from today. Earlier dates are not filled in.
+- If the server was off for a while, missed dates are added with their own dates when it comes back. Each date is added only once.
+- Monthly payments on the 29th–31st fall on the last day in shorter months.
+- Pausing stops new entries. Deleting a repeat payment keeps the entries it already added.
+
+## Loans (who borrowed)
+
+The Loans tab keeps track of money you lent (they owe you) and money you borrowed (you owe them).
+Add the person, amount, date and an optional pay-back date. Record paybacks as they come, in parts or all at once.
+Lending and paybacks can also be logged as money in or out (category "Loan"), so your daily totals stay right;
+deleting a loan removes those payments too. Loans past their pay-back date are flagged in the app and listed in the
+daily summary, and the Telegram bot answers `/loans` with who owes who.
+
+## Phone preview (no server)
+
+`cd web && npm run build:preview` makes one self-contained file, `web/dist-preview/money-tracker-preview.html`.
+It runs the same parser, repeat and summary code inside the page, so you can try the app without the server.
+Telegram, SMS forwarding and sending the summary need the real server.
+
+## Tests
+
+```bash
+cd server
+npm test        # uses a throwaway in-memory database; nothing to set up
+```
+
+The tests cover the alert parser, the API (auth, entries, alerts, review, SMS ingest), the repeat-payment schedule, the summary, the scheduler, and the Telegram bot with a fake Telegram API.
+
+## Security notes
+
+- Every API call needs `APP_TOKEN`. The server refuses to start in production without it.
+- The bot ignores every chat not listed in `TELEGRAM_CHAT_ID`.
+- Run it behind HTTPS when it's on the internet (any reverse proxy, such as Nginx or Caddy).
+- The app never asks for or stores bank login details. It only reads the alert text you send it.

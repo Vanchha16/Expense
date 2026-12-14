@@ -1,0 +1,269 @@
+// End-to-end tests against a fresh in-memory SQLite database. Telegram is faked: nothing leaves the machine.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { connect } from '../src/db.js';
+import { createRepo } from '../src/repo.js';
+import { createApp } from '../src/app.js';
+import { TelegramBot } from '../src/telegram.js';
+import { createScheduler } from '../src/scheduler.js';
+import { runDueRecurring, cleanRecurring, advance } from '../src/recurring.js';
+import { localNow, addDays } from '../src/time.js';
+
+const TZ = 'Asia/Phnom_Penh';
+const TOKEN = 'test-access-code-123';
+let db, repo, server, base, sent, bot;
+
+const fakeFetch = async (url, init) => {
+  const method = url.split('/').pop();
+  const body = JSON.parse(init.body);
+  if (method === 'sendMessage') { sent.push(body); return { json: async () => ({ ok: true, result: { message_id: 1 } }) }; }
+  return { json: async () => ({ ok: true, result: [] }) };
+};
+
+const call = async (method, path, body, token = TOKEN) => {
+  const res = await fetch(base + path, {
+    method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+};
+
+before(async () => {
+  db = connect(':memory:');
+  repo = createRepo(db);
+  sent = [];
+  bot = new TelegramBot({ token: 'fake', chatIds: ['111'], tz: TZ, repo, fetchImpl: fakeFetch, log: { error() {}, info() {} } });
+  const config = { tz: TZ, appToken: TOKEN, ingestToken: 'sms-token-456', corsOrigin: '', telegram: { mode: 'polling' } };
+  const app = createApp({ repo, config, bot });
+  await new Promise((r) => { server = app.listen(0, r); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => { server.close(); db.close(); });
+
+test('API needs the access code', async () => {
+  assert.equal((await call('GET', '/api/entries', undefined, null)).status, 401);
+  assert.equal((await call('GET', '/api/entries', undefined, 'wrong')).status, 401);
+  assert.equal((await call('GET', '/api/entries')).status, 200);
+});
+
+test('add, edit, list and delete entries', async () => {
+  const bad = await call('POST', '/api/entries', { type: 'out', amount: -1, cur: 'USD', date: '2026-12-13' });
+  assert.equal(bad.status, 400);
+  const a = await call('POST', '/api/entries', { type: 'out', amount: '1,234.567', cur: 'USD', cat: 'Rent', note: 'Dec', date: '2026-12-01' });
+  assert.equal(a.status, 201);
+  assert.equal(a.body.amount, 1234.57);
+  const k = await call('POST', '/api/entries', { type: 'in', amount: 40000.4, cur: 'KHR', cat: '', date: '2026-12-02', time: '08:30' });
+  assert.equal(k.body.amount, 40000);
+  assert.equal(k.body.cat, 'Other');
+  const ed = await call('PUT', `/api/entries/${a.body.id}`, { amount: 300, note: 'changed' });
+  assert.deepEqual([ed.body.amount, ed.body.note, ed.body.cat], [300, 'changed', 'Rent']);
+  const list = await call('GET', '/api/entries?month=2026-12');
+  assert.equal(list.body.length, 2);
+  assert.equal((await call('GET', '/api/entries?month=2026-11')).body.length, 0);
+  assert.equal((await call('DELETE', `/api/entries/${a.body.id}`)).status, 204);
+  assert.equal((await call('DELETE', `/api/entries/${a.body.id}`)).status, 404);
+});
+
+test('pasted alert is logged once, with a learned category', async () => {
+  const text = 'You paid 5.25 USD to KOI THE TK from your account ***123 on 13 Dec 2026 at 08:05. Trx. ID: 99887766';
+  const r = await call('POST', '/api/alerts', { text });
+  assert.equal(r.body.status, 'logged');
+  assert.deepEqual([r.body.entry.source, r.body.entry.cat, r.body.entry.amount, r.body.entry.time], ['bank', 'Coffee', 5.25, '08:05']);
+  assert.equal((await call('POST', '/api/alerts', { text })).body.status, 'duplicate');
+  // Change the category; the next alert from the same payee should follow it.
+  const d = await call('GET', `/api/entries/${r.body.entry.id}`);
+  assert.equal(d.body.alert.rawText, text);
+  assert.equal(d.body.alert.channel, 'paste');
+  assert.equal(d.body.entry.counterparty, 'KOI THE TK');
+  await call('PUT', `/api/entries/${r.body.entry.id}`, { cat: 'Food' });
+  const r2 = await call('POST', '/api/alerts', { text: text.replace('99887766', '99887767') });
+  assert.equal(r2.body.entry.cat, 'Food');
+});
+
+test('unreadable alert waits for review, then is accepted', async () => {
+  const r = await call('POST', '/api/alerts', { text: 'ABA: Transaction of USD 10.00 on 13/12/2026. Trx. ID: 12345678' });
+  assert.equal(r.body.status, 'pending');
+  const meta = await call('GET', '/api/meta');
+  assert.equal(meta.body.pendingAlerts, 1);
+  const pend = await call('GET', '/api/alerts?status=pending');
+  assert.equal(pend.body[0].parsed.amount, 10);
+  const acc = await call('POST', `/api/alerts/${r.body.alert.id}/accept`, { type: 'out', amount: 10, cur: 'USD', date: '2026-12-13', cat: 'Shopping', note: '' });
+  assert.equal(acc.body.alert.status, 'logged');
+  assert.equal(acc.body.entry.source, 'bank');
+  assert.equal((await call('GET', '/api/meta')).body.pendingAlerts, 0);
+  // The same alert sent again is recognised as already logged.
+  assert.equal((await call('POST', '/api/alerts', { text: 'ABA: Transaction of USD 10.00 on 13/12/2026. Trx. ID: 12345678' })).body.status, 'duplicate');
+});
+
+test('dismiss an alert', async () => {
+  const r = await call('POST', '/api/alerts', { text: 'hello there' });
+  assert.equal(r.body.status, 'pending');
+  assert.equal((await call('POST', `/api/alerts/${r.body.alert.id}/dismiss`)).body.status, 'dismissed');
+});
+
+test('SMS forwarder ingest uses its own token', async () => {
+  const text = 'ACLEDA Bank: Your account 0001-xxxx-1234 has been debited USD 15.00 on 13/12/2026 14:22. Ref: FT2634712345. Balance: USD 1,230.55';
+  const res = await fetch(`${base}/api/ingest?token=wrong`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+  assert.equal(res.status, 401);
+  const ok = await fetch(`${base}/api/ingest`, { method: 'POST', headers: { 'content-type': 'text/plain', 'x-ingest-token': 'sms-token-456' }, body: text });
+  assert.equal(ok.status, 201);
+  assert.equal((await ok.json()).entry.bank, 'ACLEDA');
+});
+
+test('auto-log off sends parsed alerts to review', async () => {
+  await call('PUT', '/api/settings', { autoLogAlerts: false });
+  const r = await call('POST', '/api/alerts', { text: '$3.00 paid by A B (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 31313131' });
+  assert.equal(r.body.status, 'pending');
+  await call('PUT', '/api/settings', { autoLogAlerts: true });
+  await call('POST', `/api/alerts/${r.body.alert.id}/dismiss`);
+});
+
+test('repeat schedule math', () => {
+  assert.equal(advance('2026-01-31', 'monthly', 1, 31), '2026-02-28');
+  assert.equal(advance('2026-02-28', 'monthly', 1, 31), '2026-03-31');
+  assert.equal(advance('2028-02-29', 'yearly', 1, 29), '2029-02-28');
+  assert.equal(advance('2026-12-13', 'weekly', 2, 13), '2026-12-27');
+  const r = cleanRecurring({ name: 'Rent', type: 'out', amount: 300, cur: 'USD', freq: 'monthly', startDate: '2026-01-05' }, null, '2026-12-13');
+  assert.equal(r.nextDate, '2027-01-05'); // past dates are not back-filled
+});
+
+test('repeat payments are added on schedule, once', async () => {
+  const today = localNow(TZ).date;
+  const c = await call('POST', '/api/recurring', { name: 'Phone top-up', type: 'out', amount: 5, cur: 'USD', cat: 'Phone and internet', freq: 'weekly', startDate: today });
+  assert.equal(c.status, 201);
+  assert.equal(c.body.nextDate, addDays(today, 7)); // today's one was added straight away
+  let rows = (await repo.listEntries({ from: today, to: today })).filter((e) => e.source === 'repeat');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].note, 'Phone top-up');
+  assert.equal((await call('GET', `/api/entries/${rows[0].id}`)).body.repeat.name, 'Phone top-up');
+  // Server was off for three weeks: missed occurrences are filled in with their own dates.
+  const later = addDays(today, 21);
+  const added = await runDueRecurring(repo, later);
+  assert.deepEqual(added.map((e) => e.date), [addDays(today, 7), addDays(today, 14), addDays(today, 21)]);
+  assert.equal((await runDueRecurring(repo, later)).length, 0);
+  // Pause it.
+  const p = await call('PUT', `/api/recurring/${c.body.id}`, { active: false });
+  assert.equal(p.body.active, false);
+  assert.equal((await call('DELETE', `/api/recurring/${c.body.id}`)).status, 204);
+  const end = await call('POST', '/api/recurring', { name: 'Gym', type: 'out', amount: 20, cur: 'USD', freq: 'monthly', startDate: addDays(today, 1), endDate: addDays(today, 2) });
+  assert.equal(end.body.nextDate, addDays(today, 1));
+  await runDueRecurring(repo, addDays(today, 40));
+  assert.equal((await repo.getRecurring(end.body.id)).nextDate, null);
+});
+
+test('daily summary text and Telegram send', async () => {
+  await repo.updateSettings({ summaryTime: '21:00' }); // an evening report covers the same day
+  const today = localNow(TZ).date;
+  await call('POST', '/api/entries', { type: 'in', amount: 100, cur: 'USD', cat: 'Salary', date: today });
+  await call('POST', '/api/entries', { type: 'out', amount: 12000, cur: 'KHR', cat: 'Food', date: today });
+  await call('PUT', '/api/settings', { rate: 4000 });
+  const s = await call('GET', '/api/summary');
+  assert.match(s.body.text, /In: {2}\$100\.00/);
+  assert.match(s.body.text, /Out: .*12,000 ៛/);
+  assert.match(s.body.text, /Top spending: /);
+  assert.match(s.body.text, /All in USD: \+\$/);
+  sent = [];
+  const r = await call('POST', '/api/summary/send');
+  assert.equal(r.status, 200);
+  assert.equal(sent[0].chat_id, '111');
+});
+
+test('scheduler sends the summary once a day after its time', async () => {
+  await repo.updateSettings({ summaryTime: '00:00', summaryEnabled: true, lastSummaryDate: '' });
+  sent = [];
+  const sch = createScheduler({ repo, bot, tz: TZ, log: { info() {}, error() {} } });
+  await sch.tick();
+  await sch.tick();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /^Money yesterday/);
+});
+
+test('Telegram: only the allowed chat is served; forwarded alerts are logged', async () => {
+  sent = [];
+  const msg = (chatId, text, extra = {}) => ({ update_id: 1, message: { chat: { id: chatId }, date: Math.floor(Date.now() / 1000), text, ...extra } });
+  await bot.handleUpdate(msg(999, '$9.00 paid by X Y (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 42424242'));
+  assert.equal(sent.length, 0);
+  await bot.handleUpdate(msg(111, '$9.00 paid by X Y (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 42424242', { forward_origin: { date: 1765595000 } }));
+  assert.match(sent[0].text, /^Logged money in: \+\$9\.00/);
+  await bot.handleUpdate(msg(111, '/review'));
+  assert.match(sent[1].text, /review/);
+  const open = new TelegramBot({ token: 'fake', chatIds: [], tz: TZ, repo, fetchImpl: fakeFetch });
+  await open.handleUpdate(msg(555, '/start'));
+  assert.match(sent[2].text, /TELEGRAM_CHAT_ID=555/);
+});
+
+test('loans: lend, partial and full payback, money logged, delete cleans up', async () => {
+  const today = localNow(TZ).date;
+  const past = addDays(today, -10), due = addDays(today, -3);
+  assert.equal((await call('POST', '/api/loans', { person: '', dir: 'lent', amount: 5, cur: 'USD', date: past })).status, 400);
+  assert.equal((await call('POST', '/api/loans', { person: 'Dara', dir: 'lent', amount: 5, cur: 'USD', date: past, dueDate: addDays(past, -1) })).status, 400);
+
+  const c = await call('POST', '/api/loans', { person: ' Dara ', dir: 'lent', amount: '50', cur: 'USD', date: past, dueDate: due, note: 'Phone repair', logMoney: true });
+  assert.equal(c.status, 201);
+  const L = c.body;
+  assert.deepEqual([L.person, L.left, L.paid, L.settled, L.overdueDays], ['Dara', 50, 0, false, 3]);
+  const out = await call('GET', `/api/entries/${L.entryId}`);
+  assert.deepEqual([out.body.entry.type, out.body.entry.amount, out.body.entry.cat, out.body.entry.note], ['out', 50, 'Loan', 'Lent to Dara']);
+  assert.deepEqual(out.body.loan, { id: L.id, person: 'Dara', dir: 'lent' });
+
+  assert.equal((await call('POST', `/api/loans/${L.id}/payments`, { amount: 60 })).status, 400); // more than is left
+  const p1 = await call('POST', `/api/loans/${L.id}/payments`, { amount: 20, logMoney: true });
+  assert.deepEqual([p1.body.paid, p1.body.left, p1.body.settled], [20, 30, false]);
+  const back = await call('GET', `/api/entries/${p1.body.payments[0].entryId}`);
+  assert.deepEqual([back.body.entry.type, back.body.entry.note, back.body.loan.id], ['in', 'Paid back by Dara', L.id]);
+
+  assert.equal((await call('PUT', `/api/loans/${L.id}`, { amount: 10 })).status, 400); // below what is paid
+  const ed = await call('PUT', `/api/loans/${L.id}`, { amount: 40 });
+  assert.equal(ed.body.left, 20);
+  assert.equal((await call('GET', `/api/entries/${L.entryId}`)).body.entry.amount, 40); // logged entry follows
+
+  const s = await call('GET', `/api/summary?date=${today}`);
+  assert.match(s.body.text, /Owed to you: \$20\.00/);
+  assert.match(s.body.text, /Dara owes you \$20\.00 \(3 days late\)/);
+
+  const b = await call('POST', '/api/loans', { person: 'Sokha', dir: 'borrowed', amount: 100000, cur: 'KHR', date: today });
+  assert.equal(b.body.entryId, null); // not logged as money in
+  const p2 = await call('POST', `/api/loans/${L.id}/payments`, { amount: 20 });
+  assert.equal(p2.body.settled, true);
+  assert.equal((await call('POST', `/api/loans/${L.id}/payments`, { amount: 1 })).status, 400);
+
+  const list = (await call('GET', '/api/loans')).body;
+  assert.deepEqual(list.map((l) => l.person), ['Sokha', 'Dara']); // open first
+  sent = [];
+  await bot.handleUpdate({ update_id: 2, message: { chat: { id: 111 }, date: 1, text: '/loans' } });
+  assert.match(sent[0].text, /You owe: 100,000 ៛/);
+
+  const p = (await call('DELETE', `/api/loans/${L.id}/payments/${p2.body.payments[1].id}`)).body;
+  assert.equal(p.settled, false);
+  assert.equal((await call('DELETE', `/api/loans/${L.id}`)).status, 204);
+  assert.equal((await call('GET', `/api/entries/${L.entryId}`)).status, 404);
+  assert.equal((await call('GET', `/api/entries/${p1.body.payments[0].entryId}`)).status, 404);
+  assert.equal((await call('GET', `/api/loans/${L.id}`)).status, 404);
+  await call('DELETE', `/api/loans/${b.body.id}`);
+});
+
+test('a midnight report covers the day that just ended, once', async () => {
+  const { reportDay, buildDailySummary } = await import('../src/summary.js');
+  assert.equal(reportDay('00:00', '2026-12-14'), '2026-12-13');
+  assert.equal(reportDay('21:00', '2026-12-14'), '2026-12-14');
+  const text = await buildDailySummary(repo, '2026-12-13', { today: '2026-12-14' });
+  assert.match(text, /^Money yesterday · Sun,? 13 Dec 2026/);
+
+  await repo.updateSettings({ summaryTime: '00:00', summaryEnabled: true, lastSummaryDate: '' });
+  sent = [];
+  // 00:00:30 on 14 Dec in Phnom Penh (UTC+7) is 17:00:30 UTC on 13 Dec.
+  let clock = new Date('2026-12-13T17:00:30Z');
+  const sch = createScheduler({ repo, bot, tz: TZ, log: { info() {}, error() {} }, now: () => clock });
+  await sch.tick();
+  await sch.tick();
+  clock = new Date('2026-12-14T02:00:00Z'); // 09:00 the same morning
+  await sch.tick();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /^Money yesterday · Sun,? 13 Dec 2026/);
+  assert.equal((await repo.getSettings()).lastSummaryDate, '2026-12-13');
+  clock = new Date('2026-12-14T17:00:30Z'); // next midnight
+  await sch.tick();
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text, /^Money yesterday · Mon,? 14 Dec 2026/);
+});

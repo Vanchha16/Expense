@@ -1,0 +1,25 @@
+Test alerts. Paste one at a time into Automations > Bank alerts > Paste an alert,
+or forward/send them to your bot. These are made-up examples, not real bank messages.
+
+1) Money in, ABA merchant style (logs straight away)
+$12.50 paid by SOK DARA (*123) on Dec 13, 09:41 AM via ABA PAY at COFFEE TIME by Cashier. Trx. ID: 176543210987. APV: 123456.
+
+2) Money out, ABA personal style (category: Coffee)
+You paid 5.25 USD to BROWN COFFEE BKK1 from your account ***123 on 13 Dec 2026 at 08:05. Trx. ID: 99887766
+
+3) Riel
+៛20,000 paid by CHAN THY (*567) on 12-Dec-2026 10:15PM via ABA KHQR at MY SHOP. Trx. ID: 17000123
+
+4) ACLEDA debit; the balance must be ignored ($15.00 out, not $1,230.55)
+ACLEDA Bank: Your account 0001-xxxx-1234 has been debited USD 15.00 on 13/12/2026 14:22. Ref: FT2634712345. Balance: USD 1,230.55
+
+5) ACLEDA credit in riel with fee and balance
+ACLEDA: Acc xxx1234 credited KHR 40,000.00 from CHAN THY on 11/12/26 08:05AM. Fee: KHR 0.00. Avail. Bal: KHR 1,250,000.00
+
+6) Goes to review: no in/out words
+ABA: Transaction of USD 10.00 on 13/12/2026 15:02. Trx. ID: 12345678
+
+7) Goes to review: two amounts
+ABA: You paid USD 10.00 and KHR 4,000 to ABC. Trx. ID: 55554444
+
+Paste number 1 twice: the second time it says "Already logged".

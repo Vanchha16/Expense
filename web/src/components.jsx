@@ -1,0 +1,211 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, X, Utensils, Coffee, Car, Smartphone, Receipt, Home,
+  ShoppingBag, HeartPulse, Users, ArrowLeftRight, Briefcase, Laptop, Store, Gift, RotateCcw, Circle, Landmark, Repeat, HandCoins,
+} from 'lucide-react';
+import { fmt, sums, CURS, dayName, monthName, shiftMonth, groupByDay, parseYmd } from './lib.js';
+
+const CAT_ICONS = {
+  Food: Utensils, Coffee, Transport: Car, 'Phone and internet': Smartphone, Bills: Receipt, Rent: Home,
+  Shopping: ShoppingBag, Health: HeartPulse, Family: Users, Transfer: ArrowLeftRight, Salary: Briefcase,
+  Freelance: Laptop, Sales: Store, Gift, Refund: RotateCcw, Loan: HandCoins,
+};
+export function CatIcon({ cat, type, size = 20, big = false }) {
+  const I = CAT_ICONS[cat] || (type === 'in' ? ArrowDownLeft : type === 'out' ? ArrowUpRight : Circle);
+  return <span className={`ico ${type} ${big ? 'big' : ''}`} aria-hidden="true"><I size={size} className={type} strokeWidth={2} /></span>;
+}
+
+export const Amount = ({ e, className = '' }) => (
+  <span className={`num ${e.type} ${className}`}>{e.type === 'in' ? '+' : '−'}{fmt(e.amount, e.cur)}</span>
+);
+
+export function Seg({ value, onChange, options, label, className = '' }) {
+  return (
+    <div className={`seg ${className}`} role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" className={o.cls} aria-pressed={value === o.value} onClick={() => onChange(o.value)}>
+          {o.icon}{o.label}{o.count ? <span className="seg-count">{o.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Sheet({ title, onClose, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const prev = document.activeElement;
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    ref.current?.querySelector('input, select, textarea, button:not(.close)')?.focus({ preventScroll: true });
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev?.focus?.(); };
+  }, [onClose]);
+  return (
+    <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+        <div className="grab" />
+        <div className="sheet-h">
+          <h2>{title}</h2>
+          <button type="button" className="icon-btn close" onClick={onClose} aria-label="Close"><X size={20} /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function MonthPicker({ month, setMonth, max }) {
+  return (
+    <div className="month-pick">
+      <button type="button" className="icon-btn" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={20} /></button>
+      <b aria-live="polite">{monthName(month)}</b>
+      <button type="button" className="icon-btn" aria-label="Next month" disabled={month >= max} onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={20} /></button>
+    </div>
+  );
+}
+
+// One line for the title, one for the details: note or payee, time, and where it came from.
+export function EntryRow({ e, onClick }) {
+  const bits = [e.note && e.note !== e.cat ? e.note : e.counterparty, e.time].filter(Boolean);
+  return (
+    <button type="button" className="entry" onClick={() => onClick(e)}>
+      <CatIcon cat={e.cat} type={e.type} />
+      <span className="mid">
+        <span className="t">{e.cat}</span>
+        <span className="d">
+          {e.source === 'bank' && <span className="src"><Landmark size={12} aria-hidden="true" />{e.bank || 'Bank'}</span>}
+          {e.source === 'repeat' && <span className="src"><Repeat size={12} aria-hidden="true" />Repeat</span>}
+          <span className="dt">{bits.join(' · ') || (e.source === 'manual' ? 'Added by you' : '')}</span>
+        </span>
+      </span>
+      <Amount e={e} className="a" />
+    </button>
+  );
+}
+
+function InOut({ s }) {
+  const parts = [];
+  for (const c of CURS) {
+    if (s[c].in) parts.push(<span key={c + 'i'} className="in">+{fmt(s[c].in, c)}</span>);
+    if (s[c].out) parts.push(<span key={c + 'o'} className="out">−{fmt(s[c].out, c)}</span>);
+  }
+  return <span className="inout num">{parts}</span>;
+}
+
+export function DayList({ list, today, onOpen }) {
+  return groupByDay(list).map(([d, rows]) => (
+    <section className="day" key={d} aria-label={dayName(d, today)}>
+      <div className="day-h">
+        <b>{dayName(d, today)}{d === today || dayName(d, today) === 'Yesterday' ? <span className="muted"> · {parseYmd(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span> : null}</b>
+        <InOut s={sums(rows)} />
+      </div>
+      <div className="list">{rows.map((e) => <EntryRow key={e.id} e={e} onClick={onOpen} />)}</div>
+    </section>
+  ));
+}
+
+// Money in or out by category: one series, sorted by size, each bar labelled with value, share and count.
+export function CategoryBars({ list, type, rate }) {
+  const groups = {};
+  for (const e of list) {
+    if (e.type !== type) continue;
+    const k = rate ? 'USD' : e.cur;
+    const v = rate && e.cur === 'KHR' ? e.amount / rate : e.amount;
+    const g = ((groups[k] ??= {})[e.cat] ??= { v: 0, n: 0 });
+    g.v += v; g.n++;
+  }
+  return Object.keys(groups).sort().reverse().map((cur) => {
+    const rows = Object.entries(groups[cur]).sort((a, b) => b[1].v - a[1].v);
+    const max = rows[0][1].v, total = rows.reduce((a, r) => a + r[1].v, 0);
+    return (
+      <div className="card" key={type + cur}>
+        <div className="card-h">
+          <b>{type === 'out' ? 'Money out' : 'Money in'} by category</b>
+          <span className="muted small">{rate ? 'all in USD' : cur === 'USD' ? 'USD' : 'riel'} · {fmt(total, cur)}</span>
+        </div>
+        <div className="bars">
+          {rows.map(([cat, { v, n }]) => (
+            <div className={`bar b-${type}`} key={cat}>
+              <CatIcon cat={cat} type={type} size={16} />
+              <div className="bar-body">
+                <div className="bar-top">
+                  <span className="bar-name">{cat}</span>
+                  <b className="num">{fmt(v, cur)}</b>
+                </div>
+                <div className="track"><div className="fill" style={{ width: `${(v / max) * 100}%` }} /></div>
+                <div className="bar-sub muted small">{Math.round((v / total) * 100)}% · {n} {n === 1 ? 'payment' : 'payments'}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  });
+}
+
+// Money out per day of the month. One series, so no legend; tap or hover a day to see its total.
+export function DailyChart({ month, values, cur, today }) {
+  const [sel, setSel] = useState(null);
+  const [y, m] = month.split('-').map(Number);
+  const days = new Date(y, m, 0).getDate();
+  const max = Math.max(...values, 0);
+  const H = 120;
+  const active = sel ?? (month === today.slice(0, 7) ? Number(today.slice(8)) : null);
+  return (
+    <div className="chart">
+      <div className="chart-read num" aria-live="polite">
+        {active ? <><b>{fmt(values[active - 1] || 0, cur)}</b> <span className="muted small">out on {parseYmd(`${month}-${String(active).padStart(2, '0')}`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span></>
+          : <span className="muted small">Tap a day to see its total</span>}
+      </div>
+      <div className="chart-plot" style={{ height: H }} onMouseLeave={() => setSel(null)}>
+        <div className="chart-max muted small num">{fmt(max, cur)}</div>
+        {Array.from({ length: days }, (_, i) => {
+          const v = values[i] || 0;
+          const isFuture = month === today.slice(0, 7) && i + 1 > Number(today.slice(8));
+          return (
+            <button key={i} type="button" className={`col ${active === i + 1 ? 'on' : ''}`} disabled={isFuture}
+              aria-label={`${i + 1} ${monthName(month)}: ${fmt(v, cur)}`}
+              onMouseEnter={() => setSel(i + 1)} onFocus={() => setSel(i + 1)} onClick={() => setSel(i + 1)}>
+              <span className="colbar" style={{ height: max ? `${Math.max((v / max) * 100, v ? 3 : 0)}%` : 0 }} />
+            </button>
+          );
+        })}
+      </div>
+      <div className="chart-x muted small num">{[1, 8, 15, 22, days].map((d) => <span key={d}>{d}</span>)}</div>
+    </div>
+  );
+}
+
+export function Toast({ toast, onUndo }) {
+  if (!toast) return null;
+  return (
+    <div className={`toast ${toast.undo ? '' : 'solo'}`} role="status">
+      <span>{toast.text}</span>
+      {toast.undo && <button type="button" onClick={onUndo}>Undo</button>}
+    </div>
+  );
+}
+
+export function Switch({ label, hint, checked, onChange }) {
+  return (
+    <label className="switch">
+      <span><span>{label}</span>{hint && <span className="muted small" style={{ display: 'block' }}>{hint}</span>}</span>
+      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}
+
+export const DetailRow = ({ label, children }) => (children == null || children === '' ? null : (
+  <div className="drow"><span className="muted">{label}</span><span>{children}</span></div>
+));
+
+export function useAsync() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async (fn) => {
+    setBusy(true); setError('');
+    try { return await fn(); } catch (e) { setError(e.message); return undefined; } finally { setBusy(false); }
+  };
+  return { busy, error, setError, run };
+}
