@@ -123,6 +123,8 @@ Content-Type: application/json
 
 Plain-text bodies and the `message`, `body` and `msg` field names are accepted too.
 
+When the Telegram bot is connected, a payment logged this way (or one saved for review) also sends you a Telegram message, so you hear about it without opening the app. Alerts you forward to the bot already get a reply, and duplicates stay quiet.
+
 ## How alerts are read
 
 `server/src/bankAlert.js` doesn't depend on one exact message template. It looks for:

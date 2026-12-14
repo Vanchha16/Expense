@@ -111,6 +111,20 @@ test('SMS forwarder ingest uses its own token', async () => {
   assert.equal((await ok.json()).entry.bank, 'ACLEDA');
 });
 
+test('an SMS-forwarded payment sends a Telegram message; a duplicate or a paste does not', async () => {
+  const text = 'ACLEDA Bank: Your account 0001-xxxx-1234 has been debited USD 7.00 on 13/12/2026 15:05. Ref: FT2634799999. Balance: USD 1,223.55';
+  const post = (body) => fetch(`${base}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ingest-token': 'sms-token-456' }, body: JSON.stringify(body) });
+  sent.length = 0;
+  assert.equal((await post({ text })).status, 201);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chat_id, '111');
+  assert.match(sent[0].text, /Logged money out: .*7\.00/);
+  assert.equal((await post({ text })).status, 200); // same alert again
+  assert.equal(sent.length, 1);
+  await post({ text: 'ACLEDA Bank: Your account 0001-xxxx-1234 has been debited USD 8.00 on 13/12/2026 15:06. Ref: FT2634700001. Balance: USD 1,215.55', channel: 'paste' });
+  assert.equal(sent.length, 1);
+});
+
 test('auto-log off sends parsed alerts to review', async () => {
   await call('PUT', '/api/settings', { autoLogAlerts: false });
   const r = await call('POST', '/api/alerts', { text: '$3.00 paid by A B (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 31313131' });
