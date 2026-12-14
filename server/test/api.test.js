@@ -11,13 +11,15 @@ import { localNow, addDays } from '../src/time.js';
 
 const TZ = 'Asia/Phnom_Penh';
 const TOKEN = 'test-access-code-123';
-let db, repo, server, base, sent, bot;
+let db, repo, server, base, sent, calls = [], bot, nextId = 100, editError = null;
 
 const fakeFetch = async (url, init) => {
   const method = url.split('/').pop();
   const body = JSON.parse(init.body);
-  if (method === 'sendMessage') { sent.push(body); return { json: async () => ({ ok: true, result: { message_id: 1 } }) }; }
-  return { json: async () => ({ ok: true, result: [] }) };
+  calls.push({ method, body });
+  if (method === 'sendMessage') { sent.push(body); return { json: async () => ({ ok: true, result: { message_id: ++nextId } }) }; }
+  if (method === 'editMessageText' && editError) return { json: async () => ({ ok: false, description: editError }) };
+  return { json: async () => ({ ok: true, result: true }) };
 };
 
 const call = async (method, path, body, token = TOKEN) => {
@@ -201,30 +203,81 @@ test('Telegram: only the allowed chat is served; forwarded alerts are logged', a
   await bot.handleUpdate(msg(111, '$9.00 paid by X Y (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 42424242', { forward_origin: { date: 1765595000 } }));
   assert.match(sent[0].text, /^Logged money in: \+\$9\.00/);
   await bot.handleUpdate(msg(111, '/review'));
-  assert.match(sent[1].text, /review/);
+  assert.match(sent[1].text, /Review/);
   const open = new TelegramBot({ token: 'fake', chatIds: [], tz: TZ, repo, fetchImpl: fakeFetch });
   await open.handleUpdate(msg(555, '/start'));
   assert.match(sent[2].text, /TELEGRAM_CHAT_ID=555/);
 });
 
-test('Telegram buttons: tapping one runs its command, and the owner chat always gets the keyboard', async () => {
+test('Telegram menu: one message with buttons, taps edit it in place, a new menu deletes the old one', async () => {
+  sent = []; calls = [];
+  const msg = (chatId, text, id) => ({ update_id: 1, message: { message_id: id, chat: { id: chatId }, date: Math.floor(Date.now() / 1000), text } });
+  const of = (m) => calls.filter((c) => c.method === m);
+
+  await bot.handleUpdate(msg(111, '/start', 7));
+  assert.equal(of('setMyCommands').length, 1);
+  // The old reply keyboard is cleared, and that helper message deleted again.
+  assert.deepEqual(sent[0].reply_markup, { remove_keyboard: true });
+  const menu = sent[1];
+  assert.match(menu.text, /^💰 Expense · /);
+  assert.match(menu.text, /This month/);
+  const labels = menu.reply_markup.inline_keyboard.flat().map((b) => b.text);
+  assert.deepEqual(labels, ['Today', 'This week', 'This month', '‹ Earlier month', '⏳ Review', '🤝 Loans', '🔄 Refresh']);
+  const menuId = nextId;
+  const deleted = of('deleteMessage').map((c) => c.body.message_id);
+  assert.ok(deleted.includes(7), 'the typed /start is removed');
+  assert.ok(deleted.includes(menuId - 1), 'the keyboard-clearing message is removed');
+  assert.equal((await repo.getSettings()).telegramMenu, `111:${menuId}`);
+
+  // Tapping a button edits the same message; nothing new is sent.
+  calls = []; sent = [];
+  const tap = (data, chatId = 111) => bot.handleUpdate({ update_id: 2, callback_query: { id: 'q1', data, message: { message_id: menuId, chat: { id: chatId } } } });
+  await tap('v:week');
+  assert.equal(of('answerCallbackQuery').length, 1);
+  const edit = of('editMessageText')[0].body;
+  assert.equal(edit.message_id, menuId);
+  assert.match(edit.text, /^🗓 This week/);
+  assert.ok(edit.reply_markup.inline_keyboard.flat().some((b) => b.text === 'Back to summary'));
+  await tap('v:month:1');
+  const prev = of('editMessageText')[1].body;
+  assert.match(prev.text, /^📆 \w+ \d{4}/);
+  assert.deepEqual(prev.reply_markup.inline_keyboard[1].map((b) => b.callback_data), ['v:month:2', 'v:month:0']);
+  await tap('v:today');
+  assert.match(of('editMessageText')[2].body.text, /^📅 Today/);
+  await tap('v:loans');
+  assert.match(of('editMessageText')[3].body.text, /^🤝 Loans/);
+  assert.equal(sent.length, 0);
+
+  // Same view twice: Telegram says "not modified", which is fine.
+  editError = 'Bad Request: message is not modified';
+  await tap('v:loans');
+  assert.equal(sent.length, 0);
+  editError = null;
+
+  // A stranger's tap does nothing.
+  calls = [];
+  await tap('v:home', 999);
+  assert.equal(of('editMessageText').length, 0);
+
+  // A typed command sends a fresh menu and deletes the previous menu message.
+  calls = []; sent = [];
+  await bot.handleUpdate(msg(111, '/today', 8));
+  assert.match(sent[0].text, /^📅 Today/);
+  assert.deepEqual(of('deleteMessage').map((c) => c.body.message_id).sort(), [8, menuId].sort());
+  assert.equal((await repo.getSettings()).telegramMenu, `111:${nextId}`);
+
+  // A tap on the old reply keyboard still works and removes that keyboard.
   sent = [];
-  const msg = (chatId, text) => ({ update_id: 1, message: { chat: { id: chatId }, date: Math.floor(Date.now() / 1000), text } });
-  await bot.handleUpdate(msg(111, '/start'));
-  assert.match(sent[0].text, /Tap a button below/);
-  const rows = sent[0].reply_markup.keyboard.flat().map((b) => b.text);
-  assert.deepEqual(rows, ['📅 Today', '📆 Month', '⏳ Review', '🤝 Loans', '❓ Help']);
-  assert.equal(sent[0].reply_markup.is_persistent, true);
-  await bot.handleUpdate(msg(111, '📅 Today'));
-  assert.match(sent[1].text, /^Money today/);
-  await bot.handleUpdate(msg(111, '📆 Month'));
-  assert.match(sent[2].text, /month/i);
-  await bot.handleUpdate(msg(111, '🤝 Loans'));
-  assert.ok(sent[3].reply_markup);
-  // Not the owner's chat: no keyboard, even on the setup reply.
+  await bot.handleUpdate(msg(111, '📆 Month', 9));
+  assert.deepEqual(sent[0].reply_markup, { remove_keyboard: true });
+  assert.match(sent[1].text, /^📆 /);
+
+  // Not the owner's chat: only the setup hint, no menu.
+  sent = [];
   const open = new TelegramBot({ token: 'fake', chatIds: [], tz: TZ, repo, fetchImpl: fakeFetch });
-  await open.handleUpdate(msg(555, '/start'));
-  assert.equal(sent[4].reply_markup, undefined);
+  await open.handleUpdate(msg(555, '/start', 1));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].reply_markup, undefined);
 });
 
 test('loans: lend, partial and full payback, money logged, delete cleans up', async () => {

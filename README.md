@@ -103,7 +103,7 @@ Exchange rate, default currency, auto-logging alerts, and the summary time and o
 1. In Telegram, ask **@BotFather** for a new bot (`/newbot`) and put its token in `TELEGRAM_BOT_TOKEN`.
 2. Start the server, open your bot and send `/start`. While no chat id is set, the bot replies with your chat id. Put it in `TELEGRAM_CHAT_ID` and restart.
 3. Forward any ABA or ACLEDA alert to the bot. It replies with what it logged, or says the alert is waiting for review.
-   Bot commands: `/today`, `/month`, `/review`.
+   Send `/start` (or `/menu`) for a summary message with buttons: Today, This week, This month, Earlier month, Review, Loans. Tapping a button updates that same message, and a new `/start` deletes the previous menu, so the chat stays tidy. Typed `/today`, `/month`, `/review`, `/loans` open the menu on that view.
 
 The bot can't read your bank's own Telegram chat directly, because Telegram doesn't let bots see other chats or other bots' messages. **Forwarding** is the reliable way in. On a phone: long-press the alert, then Forward.
 
