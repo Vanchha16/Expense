@@ -1,0 +1,5 @@
+$kind: collection
+name: Expense sign-in
+variables:
+  baseUrl: 'https://expense-lyart-three.vercel.app'
+  signInMode: 'account'

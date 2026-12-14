@@ -1,0 +1,22 @@
+$kind: http-request
+name: Sign-in configuration
+order: 1000
+method: GET
+url: '{{baseUrl}}/api/auth/config'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('The requested sign-in mode is active', () => {
+        pm.response.to.have.status(200);
+        const config = pm.response.json();
+        pm.expect(config.mode).to.eql(pm.variables.get('signInMode'));
+        if (config.mode === 'account') {
+          pm.expect(config.url).to.match(/^https:\/\//);
+          pm.expect(config.usernameDomain).to.eql('expense-login.example.com');
+          pm.expect(config.publicKey).to.be.a('string').and.not.empty;
+        }
+      });
+      pm.test('Sign-in configuration is not publicly cached', () => {
+        pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');
+      });

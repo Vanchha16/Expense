@@ -4,6 +4,7 @@ import {
   Landmark, LogOut, Plus, Repeat, Search, Send, Smartphone, TrendingDown, TrendingUp,
 } from 'lucide-react';
 import { api, saveText } from './api.js';
+import { ChangePassword } from './account.jsx';
 import { BackupControls } from './backup.jsx';
 import { fmt, signed, sums, usedCurs, CURS, longDate, monthName, parseYmd, shiftMonth, toCsv, describeRepeat, dayName } from './lib.js';
 import { LoansHomeCard } from './loans.jsx';
@@ -398,7 +399,7 @@ function SummaryView({ meta, summary, saveSetting, toast }) {
 }
 
 /* ======================= Settings ======================= */
-export function SettingsScreen({ meta, month, onChanged, toast, signOut }) {
+export function SettingsScreen({ meta, month, onChanged, toast, signOut, account }) {
   const [rate, setRate] = useState(meta.settings.rate || '');
   const [range, setRange] = useState('month');
   const exportReq = useAsync();
@@ -436,7 +437,7 @@ export function SettingsScreen({ meta, month, onChanged, toast, signOut }) {
         onChanged();
       }} />
 
-      <h2>{meta.preview ? 'About this preview' : 'This device'}</h2>
+      <h2>{meta.preview ? 'About this preview' : account ? 'Account' : 'This device'}</h2>
       {meta.preview ? (
         <div className="card">
           <p className="small" style={{ margin: 0 }}>
@@ -447,7 +448,10 @@ export function SettingsScreen({ meta, month, onChanged, toast, signOut }) {
         </div>
       ) : (
       <div className="card">
-        <div className="status-line"><Smartphone size={18} className="muted" /><span className="small muted grow">Add this page to your home screen to open it like an app.</span></div>
+        {account ? <>
+          <div className="small">Signed in as <b>{account.username}</b></div>
+          <ChangePassword auth={account.auth} toast={toast} />
+        </> : <div className="status-line"><Smartphone size={18} className="muted" /><span className="small muted grow">Add this page to your home screen to open it like an app.</span></div>}
         <button type="button" className="btn ghost block" onClick={signOut} style={{ marginTop: 8 }}><LogOut size={18} />Sign out on this device</button>
       </div>
       )}

@@ -38,28 +38,30 @@ export function sqliteDriver(db) {
 
 // The shared repository only supplies application-owned SQL. Its values remain bound parameters.
 const expenseTables = /\b(FROM|INTO|JOIN|UPDATE) (entries|alerts|recurring|loans|loan_payments|settings)\b/gi;
-function postgresQuery(sql) {
+function postgresQuery(sql, accountScope) {
   let index = 0;
-  return sql.replace(expenseTables, '$1 expense_private.$2').replace(/\?/g, () => `$${++index}`);
+  const schema = accountScope ? 'expense_accounts' : 'expense_private';
+  const qualified = sql.replace(expenseTables, `$1 ${schema}.$2`).replace(/\?/g, () => `$${++index}`);
+  return accountScope ? qualified.replace(/ON CONFLICT\((k|id)\)/g, 'ON CONFLICT(account_id, $1)') : qualified;
 }
 
-function postgresConnection(client) {
-  const query = (sql, params) => client.unsafe(postgresQuery(sql), bind(params));
+function postgresConnection(client, accountScope) {
+  const query = (sql, params) => client.unsafe(postgresQuery(sql, accountScope), bind(params));
   return { query, execute: async (sql, params) => (await query(sql, params)).count };
 }
 
-export function postgresDriver(client) {
+export function postgresDriver(client, accountScope = false) {
   return {
-    ...postgresConnection(client),
+    ...postgresConnection(client, accountScope),
     transaction(mode, action) {
-      if (!client.begin) return client.savepoint((tx) => action(postgresConnection(tx)));
+      if (!client.begin) return client.savepoint((tx) => action(postgresConnection(tx, accountScope)));
       const options = mode === 'read' ? 'isolation level repeatable read read only' : 'read write';
       return client.begin(options, async (tx) => {
         if (mode === 'restore') {
           await tx.unsafe(`LOCK TABLE expense_private.entries, expense_private.alerts, expense_private.recurring,
             expense_private.loans, expense_private.loan_payments, expense_private.settings IN SHARE ROW EXCLUSIVE MODE`);
         }
-        return action(postgresConnection(tx));
+        return action(postgresConnection(tx, accountScope));
       });
     },
   };
