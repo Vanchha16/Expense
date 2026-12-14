@@ -1,4 +1,4 @@
--- Run with `supabase db query --remote=<project-ref> --file supabase/checks/expense_accounts.sql`.
+-- Run with psql and ON_ERROR_STOP=1 against a migrated Supabase database. Writes are rolled back.
 BEGIN;
 
 SET LOCAL ROLE expense_member;

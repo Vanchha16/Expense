@@ -34,4 +34,7 @@ jobs:
         run: supabase db start
 
       - name: Verify account and backup isolation
-        run: supabase db query --file supabase/checks/expense_accounts.sql
+        run: >-
+          psql --no-psqlrc --set=ON_ERROR_STOP=1
+          --dbname=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          --file=supabase/checks/expense_accounts.sql
