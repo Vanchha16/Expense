@@ -105,6 +105,8 @@ Exchange rate, default currency, auto-logging alerts, and the summary time and o
 3. Forward any ABA or ACLEDA alert to the bot. It replies with what it logged, or says the alert is waiting for review.
    Send `/start` (or `/menu`) for a summary message with buttons: Today, This week, This month, Earlier month, Review, Loans. Tapping a button updates that same message, and a new `/start` deletes the previous menu, so the chat stays tidy. Typed `/today`, `/month`, `/review`, `/loans` open the menu on that view.
 
+**Receipt PDFs** work too: in the Wing, ABA or ACLEDA app tap **Share** on a transfer receipt, choose Telegram, then your bot. It reads the PDF's text and logs it like a forwarded alert. Scanned or picture-only receipts can't be read.
+
 The bot can't read your bank's own Telegram chat directly, because Telegram doesn't let bots see other chats or other bots' messages. **Forwarding** is the reliable way in. On a phone: long-press the alert, then Forward.
 
 **Webhook mode** (optional, when the server has a public HTTPS URL): set `TELEGRAM_MODE=webhook` and `TELEGRAM_WEBHOOK_SECRET`, then register the webhook once:

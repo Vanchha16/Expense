@@ -13,9 +13,15 @@ const TZ = 'Asia/Phnom_Penh';
 const TOKEN = 'test-access-code-123';
 let db, repo, server, base, sent, calls = [], bot, nextId = 100, editError = null;
 
-const fakeFetch = async (url, init) => {
+const fakeFiles = {};
+const fakeFetch = async (url, init = {}) => {
   const method = url.split('/').pop();
+  if (url.includes('/file/bot')) {
+    const bytes = fakeFiles[method];
+    return { ok: !!bytes, status: bytes ? 200 : 404, arrayBuffer: async () => bytes.slice(0) };
+  }
   const body = JSON.parse(init.body);
+  if (method === 'getFile') return { json: async () => ({ ok: true, result: { file_path: body.file_id } }) };
   calls.push({ method, body });
   if (method === 'sendMessage') { sent.push(body); return { json: async () => ({ ok: true, result: { message_id: ++nextId } }) }; }
   if (method === 'editMessageText' && editError) return { json: async () => ({ ok: false, description: editError }) };
@@ -278,6 +284,27 @@ test('Telegram menu: one message with buttons, taps edit it in place, a new menu
   await open.handleUpdate(msg(555, '/start', 1));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].reply_markup, undefined);
+});
+
+test('Telegram: a receipt PDF shared from a bank app is read and logged once', async () => {
+  const fs = await import('node:fs');
+  fakeFiles['receipt.pdf'] = new Uint8Array(fs.readFileSync(new URL('./fixtures/receipt.pdf', import.meta.url))).buffer;
+  sent = [];
+  const pdf = (id) => ({ update_id: 3, message: { message_id: id, chat: { id: 111 }, date: Math.floor(Date.now() / 1000),
+    document: { file_id: 'receipt.pdf', file_name: 'Transaction Detail-000234726348FLYK.pdf', mime_type: 'application/pdf', file_size: 900 } } });
+  await bot.handleUpdate(pdf(20));
+  assert.match(sent[0].text, /^Logged money out: −\$1\.00/);
+  assert.match(sent[0].text, /LOUM VANCHHA/);
+  assert.match(sent[0].text, /2026-12-14 16:35/);
+  await bot.handleUpdate(pdf(21));
+  assert.equal(sent[1].text, 'Already logged this one.');
+  // A missing file, a picture, and a stranger's PDF.
+  await bot.handleUpdate({ update_id: 4, message: { message_id: 22, chat: { id: 111 }, date: 1, document: { file_id: 'gone.pdf', mime_type: 'application/pdf', file_size: 10 } } });
+  assert.match(sent[2].text, /couldn't open that PDF/);
+  await bot.handleUpdate({ update_id: 5, message: { message_id: 23, chat: { id: 111 }, date: 1, photo: [{ file_id: 'x' }] } });
+  assert.match(sent[3].text, /can't read pictures/);
+  await bot.handleUpdate({ update_id: 6, message: { message_id: 24, chat: { id: 999 }, date: 1, document: { file_id: 'receipt.pdf', mime_type: 'application/pdf', file_size: 900 } } });
+  assert.equal(sent.length, 4);
 });
 
 test('loans: lend, partial and full payback, money logged, delete cleans up', async () => {

@@ -3,6 +3,7 @@
 
 import { ingestAlert } from './alerts.js';
 import { renderView, parseView } from './telegramMenu.js';
+import { pdfText, withFileRef, MAX_PDF_BYTES } from './receipt.js';
 import { localNow } from './time.js';
 import { fmt } from './format.js';
 
@@ -119,6 +120,11 @@ export class TelegramBot {
       }
       return;
     }
+    const doc = msg.document;
+    if (doc && (doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name || ''))) return this.handlePdf(msg, chatId);
+    if (msg.photo || doc?.mime_type?.startsWith('image/')) {
+      return this.send('I can\'t read pictures yet. In your bank app tap Share and send the receipt as a PDF, or forward the alert message.', chatId);
+    }
     if (!text) return;
 
     const cmd = commandOf(text);
@@ -138,6 +144,27 @@ export class TelegramBot {
     // Forwarded messages keep their original send time; use it when the alert has no date of its own.
     const origSec = msg.forward_origin?.date || msg.forward_date || msg.date;
     const result = await ingestAlert(this.repo, { text, channel: 'telegram', receivedAt: new Date(origSec * 1000), tz: this.tz });
+    return this.send(replyFor(result), chatId);
+  }
+
+  /** A receipt PDF shared from a bank app: read its text and log it like a forwarded alert. */
+  async handlePdf(msg, chatId) {
+    const doc = msg.document;
+    if (doc.file_size > MAX_PDF_BYTES) return this.send('That PDF is too big for a receipt (over 5 MB).', chatId);
+    let text;
+    try {
+      const file = await this.api('getFile', { file_id: doc.file_id });
+      const res = await this.fetch(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`, { signal: this.abort?.signal });
+      if (!res.ok) throw new Error(`download failed (${res.status})`);
+      text = await pdfText(await res.arrayBuffer());
+    } catch (e) {
+      this.log.error('Telegram PDF:', e.message);
+      return this.send('I couldn\'t open that PDF. Try sharing the receipt again.', chatId);
+    }
+    if (!text) return this.send('That PDF has no readable text (it looks like a scanned picture), so I can\'t log it.', chatId);
+    const full = [msg.caption, withFileRef(text, doc.file_name)].filter(Boolean).join('\n');
+    const sentAt = msg.forward_origin?.date || msg.forward_date || msg.date;
+    const result = await ingestAlert(this.repo, { text: full, channel: 'telegram', receivedAt: new Date(sentAt * 1000), tz: this.tz });
     return this.send(replyFor(result), chatId);
   }
 
