@@ -15,13 +15,19 @@ server/   Node.js (Express) API + Telegram bot + scheduler, SQLite
 
 **Continuing the project:** see [CONTINUE.md](CONTINUE.md).
 
-**Put it online:** see [DEPLOY-RAILWAY.md](DEPLOY-RAILWAY.md) for step-by-step Railway setup from a phone.
+**Put it online:** use Supabase and Vercel for the tracker, or see [DEPLOY-RAILWAY.md](DEPLOY-RAILWAY.md) for the Node server.
+
+## Supabase backend
+
+Apply the migrations in `supabase/migrations/` to a dedicated Supabase project. Set `APP_TOKEN` as an Edge Function secret and deploy `expense-api` using `supabase functions deploy expense-api --project-ref <project-ref> --use-api` from the repository root. The function uses the built-in `SUPABASE_DB_URL` and stores the tracker data in a private PostgreSQL schema. Sign into the web app with `APP_TOKEN`.
+
+For scheduled repeat payments and summaries, set an `EXPENSE_CRON_SECRET` in the function and call `expense_private.configure_automation(function_url, cron_secret)` as the database owner with that same secret. The database stores the URL and secret in Vault. To enable Telegram, also configure the bot and webhook variables from [server/.env.example](server/.env.example). The hosted tracker includes backup and restore. Run the Node server for meeting recording and transcription.
 
 ## Vercel frontend
 
-Run the Expense server with persistent storage first. In the Vercel project, set the **Root Directory** to `web` and set `EXPENSE_API_ORIGIN` to the server's HTTPS origin for Preview and Production. Use the origin only, without `/api`, a trailing slash, or credentials. Leave `VITE_API_URL` unset on Vercel so the browser uses the same-origin proxy in [web/vercel.ts](web/vercel.ts).
+Run the Expense backend with persistent storage first. Set the Vercel project's **Root Directory** to `web` and set `EXPENSE_API_BASE_URL` for Preview and Production. Use the backend's HTTPS URL without `/api` or a trailing slash. For an Edge Function, include its function path in the base URL. Leave `VITE_API_URL` unset on Vercel so the browser uses the same-origin proxy in [web/vercel.ts](web/vercel.ts).
 
-Vercel builds and serves the web app and forwards `/api/*` and `/telegram/webhook` to the server. The server keeps the SQLite database, access code, and Telegram and repeat-payment scheduler.
+Vercel serves the web app and forwards `/api/*` and `/telegram/webhook` to the backend. For Supabase, use `https://<project-ref>.supabase.co/functions/v1/expense-api` as the base URL.
 
 ## Run it locally
 
