@@ -109,6 +109,8 @@ Exchange rate, default currency, auto-logging alerts, and the summary time and o
 
 **Receipt PDFs** work too: in the Wing, ABA or ACLEDA app tap **Share** on a transfer receipt, choose Telegram, then your bot. It reads the PDF's text and logs it like a forwarded alert. Scanned or picture-only receipts can't be read.
 
+**Wing account statements:** send the original PDF to the bot. When the rows match the statement's debit and credit totals, Expense saves them under **Automations → Alerts → Needs a check**. Review the rows there to add them to your ledger. Resending a statement skips rows already processed from a Wing statement.
+
 The bot can't read your bank's own Telegram chat directly, because Telegram doesn't let bots see other chats or other bots' messages. **Forwarding** is the reliable way in. On a phone: long-press the alert, then Forward.
 
 **Webhook mode** (optional, when the server has a public HTTPS URL): set `TELEGRAM_MODE=webhook` and `TELEGRAM_WEBHOOK_SECRET`, then register the webhook once:

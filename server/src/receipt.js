@@ -1,16 +1,21 @@
 // Reads the text out of a bank receipt PDF (e.g. "Share" → Telegram from the Wing, ABA or ACLEDA app),
 // so it can go through the same alert reader as a forwarded message.
 
+import { readWingStatement } from './wingStatement.js';
+
 export const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
-/** Plain text of every page, one line per text line. Empty for scanned (image-only) PDFs. */
-export async function pdfText(bytes) {
+export async function readBankPdf(bytes) {
   // Loaded on first use: pdf.js is large and most requests never need it.
   const { extractText, getDocumentProxy } = await import('unpdf');
   const pdf = await getDocumentProxy(new Uint8Array(bytes));
   try {
+    const firstPage = await pdf.getPage(1);
+    const { items } = await firstPage.getTextContent();
+    const statement = await readWingStatement(pdf, firstPage, items);
+    if (statement) return { statement };
     const { text } = await extractText(pdf, { mergePages: true });
-    return String(text || '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+    return { text: String(text || '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n') };
   } finally {
     await pdf.destroy?.();
   }

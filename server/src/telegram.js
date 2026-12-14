@@ -3,7 +3,7 @@
 
 import { ingestAlert } from './alerts.js';
 import { renderView, parseView } from './telegramMenu.js';
-import { pdfText, withFileRef, MAX_PDF_BYTES } from './receipt.js';
+import { readBankPdf, withFileRef, MAX_PDF_BYTES } from './receipt.js';
 import { parseQuickAdd, quickCategory } from './quickAdd.js';
 import { localNow } from './time.js';
 import { fmt, signed } from './format.js';
@@ -183,15 +183,25 @@ export class TelegramBot {
   async handlePdf(msg, chatId) {
     const doc = msg.document;
     if (doc.file_size > MAX_PDF_BYTES) return this.send('That PDF is too big for a receipt (over 5 MB).', chatId);
-    let text;
+    let document;
     try {
       const file = await this.api('getFile', { file_id: doc.file_id });
       const res = await this.fetch(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`, { signal: this.abort?.signal });
       if (!res.ok) throw new Error(`download failed (${res.status})`);
-      text = await pdfText(await res.arrayBuffer());
+      document = await readBankPdf(await res.arrayBuffer());
     } catch (e) {
       this.log.error('Telegram PDF:', e.message);
       return this.send('I couldn\'t open that PDF. Try sharing the receipt again.', chatId);
+    }
+    const { statement, text } = document;
+    if (statement) {
+      if (!statement.rows) return this.send('I found a Wing statement, but its transactions did not match the statement totals. No entries were added.', chatId);
+      if (!statement.rows.length) return this.send('This Wing statement has no transactions to review.', chatId);
+      const queued = await this.repo.queueWingStatement(statement.rows);
+      const repeated = statement.rows.length - queued;
+      if (!queued) return this.send('These Wing statement transactions were already processed.', chatId);
+      const message = `Found ${queued} new Wing statement transaction${queued === 1 ? '' : 's'}. Open Automations → Alerts in Expense to check and log them.`;
+      return this.send(repeated ? `${message} Skipped ${repeated} already processed.` : message, chatId);
     }
     if (!text) return this.send('That PDF has no readable text (it looks like a scanned picture), so I can\'t log it.', chatId);
     const full = [msg.caption, withFileRef(text, doc.file_name)].filter(Boolean).join('\n');
