@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, ChevronRight, HandCoins, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { api } from './api.js';
 import { fmt, longDate, parseYmd, CURS } from './lib.js';
-import { DetailRow, Seg, Switch, useAsync } from './components.jsx';
+import { DetailRow, LoadingState, Seg, Spinner, Switch, useAsync } from './components.jsx';
 
 const DIR_OPTS = [{ value: 'lent', label: 'I lent', cls: 'i' }, { value: 'borrowed', label: 'I borrowed', cls: 'o' }];
 const CUR_OPTS = [{ value: 'USD', label: 'USD $' }, { value: 'KHR', label: 'Riel ៛' }];
@@ -62,7 +62,7 @@ export function LoansScreen({ meta, version, onOpen, onAdd }) {
   const [view, setView] = useState('open');
   const [err, setErr] = useState('');
   useEffect(() => { api('GET', '/loans').then(setLoans).catch((e) => setErr(e.message)); }, [version]);
-  if (!loans) return <p className="muted">{err || 'Loading…'}</p>;
+  if (!loans) return err ? <p className="err" role="alert">{err}</p> : <LoadingState label="Loading loans…" />;
 
   const open = loans.filter((l) => !l.settled), done = loans.filter((l) => l.settled);
   const t = loanTotals(loans);
@@ -163,7 +163,7 @@ export function LoanForm({ initial, today, people, onSubmit }) {
       )}
       {!isNew && <p className="muted small" style={{ margin: '10px 0 0' }}>If this loan logged money in or out, that payment is updated too.</p>}
       <p className="err" role="alert">{error}</p>
-      <div className="actions"><button className="btn" type="submit" disabled={busy}>{isNew ? 'Save loan' : 'Save changes'}</button></div>
+      <div className="actions"><button className="btn" type="submit" disabled={busy}>{busy ? <><Spinner />Saving…</> : isNew ? 'Save loan' : 'Save changes'}</button></div>
     </form>
   );
 }
@@ -177,7 +177,7 @@ export function LoanDetail({ id, today, onEdit, onChanged, onDeleted, toast }) {
   const { busy, error, setError, run } = useAsync();
   useEffect(() => { api('GET', `/loans/${id}`).then(setL).catch((e) => setErr(e.message)); }, [id]);
   useEffect(() => { if (l && !l.settled) setPay((p) => ({ ...p, amount: amountText(l.left, l.cur) })); }, [l]);
-  if (!l) return <p className="muted">{err || 'Loading…'}</p>;
+  if (!l) return err ? <p className="err" role="alert">{err}</p> : <LoadingState label="Loading loan details…" />;
 
   const lent = l.dir === 'lent';
   const update = (next, msg) => { setL(next); setSure(null); onChanged(); if (msg) toast(msg); };
@@ -253,7 +253,7 @@ export function LoanDetail({ id, today, onEdit, onChanged, onDeleted, toast }) {
           </div>
           <Switch label={`Log it as money ${lent ? 'in' : 'out'}`} checked={pay.logMoney} onChange={(x) => setPay({ ...pay, logMoney: x })} />
           <p className="err" role="alert">{error}</p>
-          <button className="btn block" type="submit" disabled={busy}>Save payback</button>
+          <button className="btn block" type="submit" disabled={busy}>{busy ? <><Spinner />Saving…</> : 'Save payback'}</button>
         </form>
       )}
 

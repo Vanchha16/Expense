@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
+import { Spinner } from './components.jsx';
 
 const USERNAME = /^[a-z0-9](?:[a-z0-9_-]{0,30}[a-z0-9])?$/;
 
@@ -30,14 +31,14 @@ export function AccountLogin({ auth, usernameDomain }) {
   return (
     <div className="login">
       <form className="card" onSubmit={submit}>
-        <KeyRound size={28} color="var(--brand)" />
-        <h2 style={{ marginTop: 8 }}>Sign in to Expense</h2>
+        <span className="login-mark" aria-hidden="true"><KeyRound size={24} /></span>
+        <h2>Sign in to Expense</h2>
         <label className="f" htmlFor="username">Username</label>
         <input id="username" name="username" className="input" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={32} required autoFocus />
         <label className="f" htmlFor="password">Password</label>
         <input id="password" name="password" className="input" type="password" autoComplete="current-password" required />
         <p className="err" role="alert">{error}</p>
-        <button className="btn block" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button className="btn block" type="submit" disabled={busy}>{busy && <Spinner />}{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
     </div>
   );

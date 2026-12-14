@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Download, Mic, Plus, RotateCcw, Square, Trash2, Upload } from 'lucide-react';
 import { api, apiRaw } from './api.js';
+import { LoadFailure, LoadingState } from './components.jsx';
 
 const SPEAKERS = ['Speaker 1', 'Speaker 2', 'Speaker 3', 'Speaker 4', 'Speaker 5', 'Speaker 6'];
 const pad = (n) => String(n).padStart(2, '0');
@@ -15,10 +16,14 @@ const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', mo
 /* ---------------- list ---------------- */
 export function MeetingsScreen({ toast }) {
   const [list, setList] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [openId, setOpenId] = useState(null);
   const [title, setTitle] = useState('');
 
-  const load = useCallback(() => api('GET', '/meetings').then(setList).catch((e) => toast(e.message)), [toast]);
+  const load = useCallback(() => {
+    setLoadError('');
+    return api('GET', '/meetings').then(setList).catch((error) => setLoadError(error.message));
+  }, []);
   useEffect(() => { if (!openId) load(); }, [openId, load]);
 
   const create = async (e) => {
@@ -37,16 +42,17 @@ export function MeetingsScreen({ toast }) {
         </div>
         <p className="muted small">Record a live meeting, or upload a recording. Every phrase shows in Khmer and English.</p>
       </form>
-      <div className="list" style={{ marginTop: 12 }}>
-        {list === null && <p className="muted pad">Loading…</p>}
-        {list?.length === 0 && <p className="muted pad">No meetings yet.</p>}
-        {list?.map((m) => (
-          <button key={m.id} type="button" className="mt-item" onClick={() => setOpenId(m.id)}>
-            <span><strong className="km">{m.title}</strong><br /><span className="muted small">{when(m.startedAt)}</span></span>
-            <span className="muted small">{m.jobStatus === 'processing' ? 'Transcribing…' : `${m.segmentCount} phrase${m.segmentCount === 1 ? '' : 's'}`}</span>
-          </button>
-        ))}
-      </div>
+      {list === null ? (loadError ? <LoadFailure message={loadError} onRetry={load} /> : <LoadingState label="Loading meetings…" />) : (
+        <div className="list" style={{ marginTop: 12 }}>
+          {list.length === 0 && <p className="muted pad">No meetings yet.</p>}
+          {list.map((m) => (
+            <button key={m.id} type="button" className="mt-item" onClick={() => setOpenId(m.id)}>
+              <span><strong className="km">{m.title}</strong><br /><span className="muted small">{when(m.startedAt)}</span></span>
+              <span className="muted small">{m.jobStatus === 'processing' ? 'Transcribing…' : `${m.segmentCount} phrase${m.segmentCount === 1 ? '' : 's'}`}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </>
   );
 }

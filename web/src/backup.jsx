@@ -57,7 +57,7 @@ export function BackupControls({ meta, onRestored, toast }) {
         {download.error && <p className="err" role="alert">{download.error}</p>}
       </div>
       {file && (
-        <Sheet title="Restore backup" onClose={() => { if (!restore.busy) setFile(null); }}>
+        <Sheet title="Restore backup" onClose={() => setFile(null)} canClose={!restore.busy}>
           <p className="small">{file.name}</p>
           <p>Restoring replaces the payments, bank alerts, repeat payments, loans, and app settings here with the data in this file.</p>
           {restore.error && <p className="err" role="alert">{restore.error}</p>}
