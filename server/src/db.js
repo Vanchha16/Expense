@@ -85,6 +85,33 @@ CREATE TABLE IF NOT EXISTS loan_payments (
 );
 CREATE INDEX IF NOT EXISTS ix_loan_payments_loan ON loan_payments(loan_id);
 
+-- Meeting transcriber: one meeting has many segments (one per spoken phrase).
+CREATE TABLE IF NOT EXISTS meetings (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  started_at TEXT NOT NULL DEFAULT ${NOW},
+  ended_at TEXT,
+  audio_path TEXT,                          -- relative to AUDIO_DIR
+  job_status TEXT NOT NULL DEFAULT 'idle' CHECK (job_status IN ('idle','processing','done','failed')),
+  job_error TEXT,
+  created_at TEXT NOT NULL DEFAULT ${NOW}
+);
+
+CREATE TABLE IF NOT EXISTS segments (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+  start_ms INTEGER NOT NULL DEFAULT 0,
+  end_ms INTEGER NOT NULL DEFAULT 0,
+  speaker TEXT NOT NULL DEFAULT 'Speaker 1',
+  source_lang TEXT NOT NULL CHECK (source_lang IN ('km','en')),
+  text_km TEXT NOT NULL DEFAULT '',
+  text_en TEXT NOT NULL DEFAULT '',
+  translate_ok INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT ${NOW},
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_segments_meeting ON segments(meeting_id, start_ms);
+
 CREATE TABLE IF NOT EXISTS settings (
   k TEXT PRIMARY KEY,
   v TEXT NOT NULL

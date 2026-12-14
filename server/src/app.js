@@ -10,17 +10,18 @@ import { listLoans, createLoan, updateLoan, deleteLoan, addPayment, deletePaymen
 import { CATEGORIES } from './categorize.js';
 import { localNow, isYmd, monthRange } from './time.js';
 import { BACKUP_LIMIT, readBackup } from './backup.js';
+import { createMeetings } from './meetings/routes.js';
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const sameSecret = (a, b) => !!a && !!b && crypto.timingSafeEqual(sha(a), sha(b));
 
-export function createApp({ repo, config, bot = null, scheduler = null, webDist = null }) {
+export function createApp({ repo, config, bot = null, scheduler = null, webDist = null, meetingDeps = {} }) {
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' });
     if (config.corsOrigin) {
-      res.set({ 'Access-Control-Allow-Origin': config.corsOrigin, 'Access-Control-Allow-Headers': 'authorization, content-type, x-ingest-token', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE' });
+      res.set({ 'Access-Control-Allow-Origin': config.corsOrigin, 'Access-Control-Allow-Headers': 'authorization, content-type, x-ingest-token', 'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE' });
       if (req.method === 'OPTIONS') return res.sendStatus(204);
     }
     next();
@@ -189,6 +190,11 @@ export function createApp({ repo, config, bot = null, scheduler = null, webDist 
     await bot.send(text);
     res.json({ sent: true, text });
   }));
+
+  /* ---------- meeting transcriber (Khmer + English) ---------- */
+  const meetings = createMeetings({ db: repo.db, config, ...meetingDeps });
+  api.use(meetings.router);
+  app.locals.meetings = meetings;
 
   app.use('/api', api);
 
