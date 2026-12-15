@@ -4,6 +4,16 @@ import {
   ShoppingBag, HeartPulse, Users, ArrowLeftRight, Briefcase, Laptop, Store, Gift, RotateCcw, Circle, Landmark, Repeat, HandCoins,
 } from 'lucide-react';
 import { fmt, sums, CURS, dayName, monthName, shiftMonth, groupByDay, parseYmd } from './lib.js';
+import wingLogo from './assets/banks/wing.webp';
+import abaLogo from './assets/banks/aba.webp';
+import acledaLogo from './assets/banks/acleda.webp';
+
+const BANK_LOGOS = new Map([['wing', wingLogo], ['aba', abaLogo], ['acleda', acledaLogo]]);
+
+export function BankIcon({ bank, size = 16, fallback = <Landmark size={size} aria-hidden="true" /> }) {
+  const logo = BANK_LOGOS.get(bank?.trim().toLowerCase().replace(/\s+bank$/, ''));
+  return logo ? <img className="bank-logo" src={logo} width={size} height={size} alt="" /> : fallback;
+}
 
 const CAT_ICONS = {
   Food: Utensils, Coffee, Transport: Car, 'Phone and internet': Smartphone, Bills: Receipt, Rent: Home,
@@ -130,7 +140,7 @@ export function EntryRow({ e, onClick }) {
       <span className="mid">
         <span className="t">{e.cat}</span>
         <span className="d">
-          {e.source === 'bank' && <span className="src"><Landmark size={12} aria-hidden="true" />{e.bank || 'Bank'}</span>}
+          {e.source === 'bank' && <span className="src"><BankIcon bank={e.bank} />{e.bank || 'Bank'}</span>}
           {e.source === 'repeat' && <span className="src"><Repeat size={12} aria-hidden="true" />Repeat</span>}
           <span className="dt">{bits.join(' · ') || (e.source === 'manual' ? 'Added by you' : '')}</span>
         </span>

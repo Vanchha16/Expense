@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { HandCoins, Landmark, MessageCircle, Pencil, Repeat, Trash2, User } from 'lucide-react';
+import { HandCoins, MessageCircle, Pencil, Repeat, Trash2, User } from 'lucide-react';
 import { api } from './api.js';
 import { fmt, longDate, describeRepeat } from './lib.js';
-import { CatIcon, DetailRow } from './components.jsx';
+import { BankIcon, CatIcon, DetailRow } from './components.jsx';
 
 const CHANNEL = { telegram: 'forwarded on Telegram', sms: 'from SMS', paste: 'pasted in the app' };
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null);
@@ -13,7 +13,7 @@ export function EntryDetail({ entry, onEdit, onDelete, onOpenLoan }) {
   useEffect(() => { api('GET', `/entries/${entry.id}`).then(setD).catch(() => setD({ entry })); }, [entry]);
   const e = d?.entry || entry;
   const sourceText = e.source === 'bank'
-    ? <><Landmark size={14} aria-hidden="true" /> {e.bank || 'Bank'} alert{d?.alert ? ` · ${CHANNEL[d.alert.channel]}` : ''}</>
+    ? <><BankIcon bank={e.bank} /> {e.bank || 'Bank'} alert{d?.alert ? ` · ${CHANNEL[d.alert.channel]}` : ''}</>
     : e.source === 'repeat'
       ? <><Repeat size={14} aria-hidden="true" /> Repeat payment{d?.repeat ? `: ${d.repeat.name}` : ''}</>
       : <><User size={14} aria-hidden="true" /> Added by you</>;

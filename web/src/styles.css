@@ -111,6 +111,7 @@ h3 { font-size: 14px; font-weight: 600; color: var(--soft); margin: 18px 0 8px; 
 .entry + .entry { border-top: 1px solid var(--line); }
 .entry:hover { background: var(--surface-2); }
 .ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; }
+.bank-logo { display: block; flex: none; border-radius: 24%; object-fit: contain; }
 .ico.in { background: var(--in-bg); }
 .ico.out { background: var(--out-bg); }
 .entry .t { font-weight: 550; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Landmark, Repeat, Trash2 } from 'lucide-react';
-import { Seg, Spinner, Switch, useAsync } from './components.jsx';
+import { ArrowDownLeft, ArrowUpRight, Repeat, Trash2 } from 'lucide-react';
+import { BankIcon, Seg, Spinner, Switch, useAsync } from './components.jsx';
 
 const TYPE_OPTS = [
   { value: 'out', label: 'Money out', cls: 'o', icon: <ArrowUpRight size={16} /> },
@@ -46,7 +46,7 @@ export function EntryForm({ initial, categories, recent, onSubmit, onDelete, sub
     <form onSubmit={submit} noValidate>
       {initial.source === 'bank' && (
         <p className="tag" style={{ fontSize: 12, padding: '4px 10px', marginTop: 0 }}>
-          <Landmark size={12} /> From {initial.bank || 'a bank'} alert{initial.ref ? ` · Trx ${initial.ref}` : ''}
+          <BankIcon bank={initial.bank} /> From {initial.bank || 'a bank'} alert{initial.ref ? ` · Trx ${initial.ref}` : ''}
         </p>
       )}
       {initial.source === 'repeat' && <p className="tag" style={{ fontSize: 12, padding: '4px 10px', marginTop: 0 }}><Repeat size={12} /> Added by a repeat payment</p>}
