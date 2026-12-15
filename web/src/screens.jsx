@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, ArrowDownLeft, ArrowUpRight, Bell, CalendarClock, ChevronRight, ClipboardPaste, Download, Inbox,
-  Landmark, LogOut, Plus, Repeat, Search, Send, Smartphone, TrendingDown, TrendingUp,
+  LogOut, Plus, Repeat, Search, Send, Smartphone, TrendingDown, TrendingUp,
 } from 'lucide-react';
 import { api, saveText } from './api.js';
 import { ChangePassword } from './account.jsx';
@@ -9,7 +9,7 @@ import { BackupControls } from './backup.jsx';
 import { fmt, signed, sums, usedCurs, CURS, longDate, monthName, parseYmd, shiftMonth, toCsv, describeRepeat, dayName } from './lib.js';
 import { LoansHomeCard } from './loans.jsx';
 import { MorningReport } from './report.jsx';
-import { Amount, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, LoadFailure, LoadingState, MonthPicker, Seg, Spinner, Switch, useAsync } from './components.jsx';
+import { Amount, BankIcon, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, LoadFailure, LoadingState, MonthPicker, Seg, Spinner, Switch, useAsync } from './components.jsx';
 
 const shortDate = (s) => parseYmd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const curName = (c) => (c === 'USD' ? 'USD' : 'Riel');
@@ -380,7 +380,9 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
                   aria-label={`Select ${a.parsed.bank || 'bank'} transaction, ${directionLabels[a.parsed.type]}, ${fmt(a.parsed.amount, a.parsed.cur)}, ${a.parsed.date}`} />
               </label> : <span aria-hidden="true" />}
               <button type="button" className="entry" onClick={() => onReview(a)} disabled={approval.busy}>
-                <span className="ico warn" aria-hidden="true"><AlertTriangle size={20} /></span>
+                <span className="ico warn" aria-hidden="true">
+                  <BankIcon bank={a.parsed?.bank} size={36} fallback={<AlertTriangle size={20} />} />
+                </span>
                 <span className="mid">
                   <span className="t">{a.parsed?.amount ? fmt(a.parsed.amount, a.parsed.cur || 'USD') : 'Amount not found'}</span>
                   <span className="d">
