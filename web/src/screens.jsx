@@ -9,6 +9,7 @@ import { BackupControls } from './backup.jsx';
 import { fmt, signed, sums, usedCurs, CURS, longDate, monthName, parseYmd, shiftMonth, toCsv, describeRepeat, dayName } from './lib.js';
 import { LoansHomeCard } from './loans.jsx';
 import { MorningReport } from './report.jsx';
+import { ProfileCard } from './profile.jsx';
 import { Amount, BankFilter, BankIcon, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, LoadFailure, LoadingState, MonthPicker, Seg, Spinner, Switch, bankKey, useAsync } from './components.jsx';
 
 const shortDate = (s) => parseYmd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -522,6 +523,7 @@ export function SettingsScreen({ meta, month, onChanged, toast, signOut, account
 
   return (
     <>
+      {account && <ProfileCard username={account.username} profile={account.profile} toast={toast} />}
       <h2>Currency</h2>
       <div className="card">
         <label className="f" htmlFor="rate" style={{ marginTop: 0 }}>Exchange rate (riel for $1)</label>
@@ -557,7 +559,6 @@ export function SettingsScreen({ meta, month, onChanged, toast, signOut, account
       ) : (
       <div className="card">
         {account ? <>
-          <div className="small">Signed in as <b>{account.username}</b></div>
           <ChangePassword auth={account.auth} toast={toast} />
         </> : <div className="status-line"><Smartphone size={18} className="muted" /><span className="small muted grow">Add this page to your home screen to open it like an app.</span></div>}
         <button type="button" className="btn ghost block" onClick={signOut} style={{ marginTop: 8 }}><LogOut size={18} />Sign out on this device</button>

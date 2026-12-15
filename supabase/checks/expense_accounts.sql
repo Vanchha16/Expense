@@ -49,4 +49,58 @@ END
 $$;
 
 RESET ROLE;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'expense-profile-photos' AND NOT public
+    AND file_size_limit = 1048576 AND allowed_mime_types = ARRAY['image/jpeg']) THEN
+    RAISE EXCEPTION 'Expense profile photos require a private JPEG bucket with an upload limit';
+  END IF;
+END
+$$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'b0924ade-3f70-40ee-9310-155d4633736d', true);
+INSERT INTO storage.objects (bucket_id, name, metadata)
+VALUES ('expense-profile-photos', 'b0924ade-3f70-40ee-9310-155d4633736d/avatar.jpg', '{"version":1}');
+UPDATE storage.objects SET metadata = '{"version":2}' WHERE bucket_id = 'expense-profile-photos';
+
+SELECT set_config('request.jwt.claim.sub', '6a471c9d-23b3-4bf0-bc10-54154dc4a223', true);
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'expense-profile-photos') THEN
+    RAISE EXCEPTION 'An account saw another account''s profile photo';
+  END IF;
+  UPDATE storage.objects SET metadata = '{"version":3}' WHERE bucket_id = 'expense-profile-photos';
+  IF FOUND THEN RAISE EXCEPTION 'An account replaced another account''s profile photo'; END IF;
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name)
+    VALUES ('expense-profile-photos', 'b0924ade-3f70-40ee-9310-155d4633736d/avatar.jpg');
+    RAISE EXCEPTION 'An account uploaded another account''s profile photo';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END
+$$;
+
+SELECT set_config('request.jwt.claim.sub', 'b0924ade-3f70-40ee-9310-155d4633736d', true);
+DO $$
+BEGIN
+  IF (SELECT metadata->>'version' FROM storage.objects WHERE bucket_id = 'expense-profile-photos') IS DISTINCT FROM '2' THEN
+    RAISE EXCEPTION 'The owner must be able to read and replace their profile photo';
+  END IF;
+END
+$$;
+
+RESET ROLE;
+SET LOCAL ROLE anon;
+SELECT set_config('request.jwt.claim.sub', '', true);
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'expense-profile-photos') THEN
+    RAISE EXCEPTION 'An unauthenticated request saw a profile photo';
+  END IF;
+END
+$$;
+
+RESET ROLE;
 ROLLBACK;
