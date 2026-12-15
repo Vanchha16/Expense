@@ -204,7 +204,7 @@ export function createSqlRepo(driver, db) {
     },
 
     /* ---------- bank alerts ---------- */
-    withAlertApproval(action) {
+    withAlertWrite(action) {
       return driver.transaction('write', (connection) => action(createSqlRepo(connection)));
     },
     async queueWingStatement(transactions) {
@@ -255,6 +255,9 @@ export function createSqlRepo(driver, db) {
     },
     async pendingAlertWithKey(key) {
       return (await q(`SELECT 1 FROM alerts WHERE dedupe_key = ? AND status = 'pending' LIMIT 1`, [key])).length > 0;
+    },
+    async alertExistsWithKey(key) {
+      return (await q('SELECT 1 FROM alerts WHERE dedupe_key = ? LIMIT 1', [key])).length > 0;
     },
     async hasImportedAlert(key, rawText) {
       const matches = await q(`SELECT 1 FROM alerts WHERE dedupe_key = ? AND raw_text = ?

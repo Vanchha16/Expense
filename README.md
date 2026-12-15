@@ -131,6 +131,8 @@ Plain-text bodies and the `message`, `body` and `msg` field names are accepted t
 
 For a bank app notification in iPhone Shortcuts, add a JSON Text field named `bank` with `Wing`, `ABA`, or `ACLEDA` as its value. Set `text` to the notification title and body, and set `channel` to `paste` to skip Telegram confirmations. Expense uses `bank` to identify the source and reads the amount and direction from `text`. Shortcuts that already put the source bank on the first line can keep sending that format.
 
+For alerts without a bank reference, insert **Format Date** before **Get Contents of URL**. Use **Notification → Date** as the input and the custom format `yyyy-MM-dd'T'HH:mm:ss.SSSXXXXX`. Add a JSON Text field `notificationAt` whose value is the **Formatted Date** output. For example, `2026-12-15T14:25:01.123+07:00` identifies the original notification. Expense uses this time with the bank and alert text to recognize retries, and accepts later notifications with identical wording. A bank transaction reference takes precedence when present. Requests without `notificationAt` use the existing text-based duplicate check when there is no bank reference.
+
 Imports using the default SMS channel send a confirmation if the Telegram bot is connected. Duplicates stay quiet.
 
 ## How alerts are read

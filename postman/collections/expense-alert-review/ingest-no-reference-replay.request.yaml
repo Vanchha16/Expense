@@ -1,0 +1,16 @@
+$kind: http-request
+name: Retry the same notification using the equivalent UTC timestamp
+order: 3200
+method: POST
+url: '{{baseUrl}}/api/ingest'
+body:
+  type: json
+  content: '{"bank":"Wing","channel":"paste","text":"Received from TEST PAYEE\nAmount: $6.25","notificationAt":"2026-12-15T07:25:01.123Z"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Expense recognizes the same notification across time zone formats', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().status).to.eql('duplicate');
+      });

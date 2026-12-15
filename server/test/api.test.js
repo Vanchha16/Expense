@@ -136,9 +136,9 @@ test('an SMS-forwarded payment sends a Telegram message; a duplicate or a paste 
 async function postNotificationFixture(t, body, path = '/api/ingest') {
   const response = await call('POST', path, body);
   const { entry, alert } = response.body;
-  if (entry) {
+  if (alert) {
     t.after(async () => {
-      await repo.deleteEntry(entry.id);
+      if (entry) await repo.deleteEntry(entry.id);
       db.prepare('DELETE FROM alerts WHERE id = ?').run(alert.id);
     });
   }
@@ -187,6 +187,39 @@ test('notification ingest recognises a replay of the exact alert saved under its
   });
   assert.equal(distinct.status, 201);
   assert.deepEqual([distinct.body.entry.bank, distinct.body.entry.type], ['Wing', 'out']);
+});
+
+test('reference-free notification retries log once, and later identical notifications log separately', async (t) => {
+  const event = { bank: 'Wing', channel: 'paste', text: 'Received from REPEAT TEST\nAmount: $6.25', notificationAt: '2026-12-13T09:01:02.123+07:00' };
+  const sameInstant = { ...event, notificationAt: '2026-12-13T02:01:02.123Z' };
+  const pair = await Promise.all([postNotificationFixture(t, event), postNotificationFixture(t, sameInstant)]);
+  assert.deepEqual(pair.map((r) => r.body.status).sort(), ['duplicate', 'logged']);
+  const first = pair.find((r) => r.body.status === 'logged').body.entry;
+  assert.deepEqual([first.bank, first.date, first.time, first.ref], ['Wing', '2026-12-13', '09:01', null]);
+
+  const later = await postNotificationFixture(t, { ...event, notificationAt: '2026-12-13T09:01:02.124+07:00' });
+  assert.equal(later.status, 201);
+  assert.notEqual(later.body.entry.id, first.id);
+  const invalid = await postNotificationFixture(t, { ...event, notificationAt: '2026-12-13T09:01:02' });
+  assert.equal(invalid.status, 400);
+  assert.match(invalid.body.error, /notificationAt/);
+  assert.equal((await postNotificationFixture(t, { ...event, notificationAt: '2026-02-30T09:01:02+07:00' })).status, 400);
+});
+
+test('simultaneous notification retries share one review item and a dismissed alert stays dismissed', async (t) => {
+  const event = { bank: 'ACLEDA', channel: 'paste', text: 'Transaction amount: $6.50', notificationAt: '2026-12-13T09:01:09+07:00' };
+  const pair = await Promise.all([postNotificationFixture(t, event), postNotificationFixture(t, event)]);
+  assert.deepEqual(pair.map((r) => r.body.status).sort(), ['duplicate', 'pending']);
+  const alert = pair.find((r) => r.body.status === 'pending').body.alert;
+  assert.equal((await call('POST', `/api/alerts/${alert.id}/dismiss`)).status, 200);
+  assert.equal((await postNotificationFixture(t, event)).body.status, 'duplicate');
+});
+
+test('the bank reference takes precedence over the notification date for duplicate detection', async (t) => {
+  const event = { bank: 'ABA', channel: 'paste', text: 'You received USD 2.75. Ref: SHORTCUT624', notificationAt: '2026-12-13T09:01:00Z' };
+  assert.equal((await postNotificationFixture(t, event)).status, 201);
+  const replay = await postNotificationFixture(t, { ...event, notificationAt: '2026-12-13T09:02:00Z' });
+  assert.equal(replay.body.status, 'duplicate');
 });
 
 test('auto-log off sends parsed alerts to review', async () => {

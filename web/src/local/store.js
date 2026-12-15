@@ -16,7 +16,7 @@ export function createStore() {
   const S = { entries: new Map(), alerts: new Map(), recurring: new Map(), loans: new Map(), settings: { ...SETTINGS_DEFAULTS } };
   let col = null;          // claude.ai db collection, once connected
   let mode = 'device';     // 'account' | 'device'
-  let approvals = Promise.resolve();
+  let alertWrites = Promise.resolve();
   const listeners = new Set();
 
   const docId = (kind, id) => `${kind}-${id}`;
@@ -131,9 +131,9 @@ export function createStore() {
     async entryExistsWithKey(key) { return [...S.entries.values()].some((e) => e.dedupeKey === key); },
 
     /* ---------- alerts ---------- */
-    withAlertApproval(action) {
-      const result = approvals.then(() => action(repo));
-      approvals = result.catch(() => {});
+    withAlertWrite(action) {
+      const result = alertWrites.then(() => action(repo));
+      alertWrites = result.catch(() => {});
       return result;
     },
     async createAlert({ rawText, channel, status, reasons = [], parsed = null, entryId = null, dedupeKey = null }) {
@@ -148,6 +148,7 @@ export function createStore() {
         .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id)).slice(0, limit));
     },
     async pendingAlertWithKey(key) { return [...S.alerts.values()].some((a) => a.dedupeKey === key && a.status === 'pending'); },
+    async alertExistsWithKey(key) { return [...S.alerts.values()].some((a) => a.dedupeKey === key); },
     async setAlertStatus(id, status, entryId = null) {
       const a = S.alerts.get(id);
       if (!a) return null;
