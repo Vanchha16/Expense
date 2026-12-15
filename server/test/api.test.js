@@ -318,7 +318,7 @@ test('Telegram quick add: "2.5 coffee" adds a payment, Undo removes it; alerts a
 
   sent = []; calls = [];
   const today = localNow(TZ).date;
-  const msg = (text, id) => ({ update_id: 7, message: { message_id: id, chat: { id: 111 }, date: Math.floor(Date.now() / 1000), text } });
+  const msg = (text, id) => ({ update_id: id, message: { message_id: id, chat: { id: 111 }, date: Math.floor(Date.now() / 1000), text } });
   await bot.handleUpdate(msg('15000 lunch', 30));
   assert.match(sent[0].text, /^✅ Added −15,000 ៛ · Food/);
   const undo = sent[0].reply_markup.inline_keyboard[0][0];
@@ -333,6 +333,28 @@ test('Telegram quick add: "2.5 coffee" adds a payment, Undo removes it; alerts a
 
   await bot.handleUpdate(msg('+300 salary', 31));
   assert.match(sent[1].text, /^✅ Added \+\$300\.00 · Salary/);
+});
+
+test('Telegram Quick Add writes each message once, including after Undo', async () => {
+  sent = [];
+  const text = '2.5 retry test coffee';
+  const chat = { id: 111 };
+  const update = { update_id: 90, message: { message_id: 90, chat, text } };
+  const quickEntries = async () => (await repo.listEntries()).filter((entry) => entry.note === 'retry test coffee');
+
+  await Promise.all([bot.handleUpdate(update), bot.handleUpdate(update)]);
+  assert.equal((await quickEntries()).length, 1);
+  assert.equal(sent.length, 1);
+  const undo = sent[0].reply_markup.inline_keyboard[0][0];
+  await bot.handleUpdate({ callback_query: { id: 'quick-retry-undo', data: undo.callback_data, message: { message_id: nextId, chat } } });
+
+  await bot.handleUpdate(update);
+  assert.equal((await quickEntries()).length, 0);
+  assert.equal(sent.length, 1);
+
+  await bot.handleUpdate({ update_id: 91, message: { ...update.message, message_id: 91 } });
+  assert.equal((await quickEntries()).length, 1);
+  assert.equal(sent.length, 2);
 });
 
 test('loans: lend, partial and full payback, money logged, delete cleans up', async () => {
