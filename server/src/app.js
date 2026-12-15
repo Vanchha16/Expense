@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { ValidationError } from './repo.js';
-import { ingestAlert, acceptAlert, listAlertReview, approveAlerts, listAlertsWithEntries } from './alerts.js';
+import { ingestAlert, acceptAlert, listAlertReview, approveAlerts, listAlertsWithEntries, sourceBankForIngest } from './alerts.js';
 import { cleanRecurring, runDueRecurring } from './recurring.js';
 import { buildDailySummary, reportDay } from './summary.js';
 import { listLoans, createLoan, updateLoan, deleteLoan, addPayment, deletePayment, withStatus } from './loans.js';
@@ -60,7 +60,8 @@ export function createApp({
     const text = typeof b === 'string' ? b : b.text || b.message || b.body || b.msg || b.content;
     if (!text || typeof text !== 'string') return res.status(400).json({ error: 'Send the alert as JSON {"text": "..."}' });
     const channel = b.channel === 'paste' ? 'paste' : 'sms';
-    const r = await ingestAlert(repo, { text, channel, tz: config.tz });
+    const sourceBank = sourceBankForIngest(b.bank, text);
+    const r = await ingestAlert(repo, { text, channel, tz: config.tz, sourceBank });
     // Payments that arrive on their own (SMS forwarder) are not seen by anyone, so tell the owner on Telegram.
     // Duplicates stay quiet. A failed message never fails the ingest.
     if (channel === 'sms' && bot?.connected && (r.status === 'logged' || r.status === 'pending')) {

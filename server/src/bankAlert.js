@@ -21,7 +21,7 @@ export function normalize(text) {
     .trim();
 }
 
-function detectBank(t) {
+export function detectBank(t) {
   if (/\bABA\b|ABA\s?Bank|PayWay/i.test(t)) return 'ABA';
   if (/ACLEDA|\bToanchet\b/i.test(t)) return 'ACLEDA';
   if (/\bWing\b/i.test(t)) return 'Wing';
@@ -164,12 +164,12 @@ function findRef(t) {
 
 /**
  * @param {string} raw  the alert text
- * @param {{ today: string, messageDate?: string, messageTime?: string }} ctx  local date/time fallbacks
+ * @param {{ today: string, messageDate?: string, messageTime?: string, sourceBank?: string }} ctx
  */
 export function parseBankAlert(raw, ctx) {
   const text = normalize(raw);
   const reasons = [];
-  const bank = detectBank(text);
+  const bank = ctx.sourceBank ?? detectBank(text);
   const cleaned = stripNoise(text);
   const amounts = findAmounts(cleaned);
   const type = detectType(cleaned);

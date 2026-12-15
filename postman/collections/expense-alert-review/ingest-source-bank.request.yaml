@@ -1,0 +1,21 @@
+$kind: http-request
+name: Attribute a synthetic notification to its source bank
+order: 3000
+method: POST
+url: '{{baseUrl}}/api/ingest'
+body:
+  type: json
+  content: '{"bank":"Wing","channel":"paste","text":"Received from TEST PAYEE\nAmount: $2.50\nSender Bank: ABA\nRef: POSTMAN314159"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('The source bank takes precedence over the counterparty bank', () => {
+        pm.response.to.have.status(201);
+        const result = pm.response.json();
+        pm.expect(result.entry.bank).to.eql('Wing');
+        pm.expect(result.entry.type).to.eql('in');
+        pm.expect(result.entry.amount).to.eql(2.5);
+        pm.expect(result.alert.channel).to.eql('paste');
+        pm.expect(result.alert.parsed.dedupeKey).to.eql('alert:wing:POSTMAN314159');
+      });
