@@ -12,7 +12,7 @@ const row = (number, note = `Test ${number}`) => ({
   note, dedupeKey: `statement:wing:test-${number}`,
 });
 
-test('bulk API approves selected rows, then all pages, and leaves ambiguous alerts pending', async (t) => {
+async function alertApi(t) {
   const db = connect(':memory:');
   const repo = createRepo(db);
   const app = createApp({ repo, config: { appToken: token, tz: 'Asia/Phnom_Penh', telegram: { mode: 'off' } } });
@@ -28,7 +28,11 @@ test('bulk API approves selected rows, then all pages, and leaves ambiguous aler
     });
     return { status: response.status, body: await response.json() };
   };
+  return { call, repo, db };
+}
 
+test('bulk API approves selected rows, then all pages, and leaves ambiguous alerts pending', async (t) => {
+  const { call, repo } = await alertApi(t);
   const unclear = await repo.createAlert({ rawText: 'Two possible amounts', status: 'pending', channel: 'paste',
     parsed: { ok: false, amount: 10, cur: 'USD', date: '2026-12-14', type: 'out' } });
   await repo.queueWingStatement(Array.from({ length: 91 }, (_, i) => row(i)));
@@ -56,6 +60,47 @@ test('bulk API approves selected rows, then all pages, and leaves ambiguous aler
   });
   assert.equal((await repo.listEntries({})).length, 91);
   assert.equal(await repo.countPendingAlerts(), 1);
+});
+
+test('alert bank filters scope counts, pages, logged results, and bulk approval', async (t) => {
+  const { call, repo, db } = await alertApi(t);
+  await repo.queueWingStatement(Array.from({ length: 52 }, (_, i) => row(i)));
+  const addBank = (bank) => repo.createAlert({ rawText: `${bank} transfer`, status: 'pending', channel: 'paste', parsed: {
+    bank, ok: true, amount: 3, cur: 'USD', date: '2026-12-14', type: 'out', dedupeKey: `test-bank:${bank}`,
+  } });
+  const aba = await addBank(' ABA Bank ');
+  await addBank('ACLEDA');
+
+  const first = (await call('/review?bank=wing')).body;
+  const second = (await call('/review?bank=wing&page=2')).body;
+  assert.deepEqual([first.bank, first.pendingCount, first.readyCount, first.pages], ['wing', 52, 52, 2]);
+  assert.deepEqual([first.alerts.length, second.alerts.length], [50, 2]);
+  assert.equal(first.snapshot, second.snapshot);
+  assert.ok([...first.alerts, ...second.alerts].every((a) => a.parsed.bank === 'Wing'));
+  assert.equal((await call('/review?bank=acleda')).body.readyCount, 1);
+  assert.equal((await call('/review?bank=other')).status, 400);
+  assert.equal((await call('?status=logged&bank=other')).status, 400);
+
+  assert.equal((await call('/approve', { all: true, bank: 'aba', snapshot: first.snapshot })).status, 409);
+  assert.equal((await call('/approve', { ids: [aba.id], bank: 'wing', snapshot: first.snapshot })).status, 400);
+  assert.equal((await call('/approve', { all: true, bank: 'other', snapshot: first.snapshot })).status, 400);
+  assert.deepEqual(await call('/approve', { ids: [second.alerts[0].id], bank: 'wing', snapshot: first.snapshot }), {
+    status: 200, body: { approved: 1, duplicates: 0 },
+  });
+  const rest = (await call('/review?bank=wing')).body;
+  assert.deepEqual(await call('/approve', { all: true, bank: 'wing', snapshot: rest.snapshot }), {
+    status: 200, body: { approved: 51, duplicates: 0 },
+  });
+  assert.equal(await repo.countPendingAlerts(), 2);
+  const abaReview = (await call('/review?bank=aba')).body;
+  assert.deepEqual(abaReview.alerts.map((a) => a.id), [aba.id]);
+  assert.equal((await call('/approve', { all: true, bank: 'aba', snapshot: abaReview.snapshot })).body.approved, 1);
+
+  db.prepare('UPDATE alerts SET received_at = ? WHERE id = ?').run('2099-01-01T00:00:00.000Z', aba.id);
+  assert.equal((await call('?status=logged&limit=1')).body[0].id, aba.id);
+  assert.equal((await call('?status=logged&bank=wing&limit=1')).body[0].entry.bank, 'Wing');
+  assert.equal((await call('?status=logged&bank=aba&limit=1')).body[0].id, aba.id);
+  assert.deepEqual((await call('?status=logged&bank=acleda')).body, []);
 });
 
 test('a database failure rolls back the whole bulk approval', async (t) => {

@@ -4,6 +4,7 @@
 import { cleanEntry, roundAmount, ValidationError } from '@server/model.js';
 import { isHm } from '@server/time.js';
 import { backupCounts, makeBackup } from '@server/backup.js';
+import { normalizeAlertBank } from '@server/alerts.js';
 
 const SETTINGS_DEFAULTS = { rate: 0, defaultCur: 'USD', autoLogAlerts: true, summaryEnabled: true, summaryTime: '00:00', lastSummaryDate: '' };
 const LS_KEY = 'mt.preview.v1';
@@ -141,8 +142,10 @@ export function createStore() {
       return copy(a);
     },
     async getAlert(id) { return copy(S.alerts.get(id) || null); },
-    async listAlerts({ status, limit = 50 } = {}) {
-      return copy([...S.alerts.values()].filter((a) => !status || a.status === status).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id)).slice(0, limit));
+    async listAlerts({ status, bank, limit = 50 } = {}) {
+      return copy([...S.alerts.values()]
+        .filter((a) => (!status || a.status === status) && (!bank || normalizeAlertBank(S.entries.get(a.entryId)?.bank) === bank))
+        .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id)).slice(0, limit));
     },
     async pendingAlertWithKey(key) { return [...S.alerts.values()].some((a) => a.dedupeKey === key && a.status === 'pending'); },
     async setAlertStatus(id, status, entryId = null) {

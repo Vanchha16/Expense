@@ -9,7 +9,7 @@ import { BackupControls } from './backup.jsx';
 import { fmt, signed, sums, usedCurs, CURS, longDate, monthName, parseYmd, shiftMonth, toCsv, describeRepeat, dayName } from './lib.js';
 import { LoansHomeCard } from './loans.jsx';
 import { MorningReport } from './report.jsx';
-import { Amount, BankIcon, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, LoadFailure, LoadingState, MonthPicker, Seg, Spinner, Switch, useAsync } from './components.jsx';
+import { Amount, BankFilter, BankIcon, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, LoadFailure, LoadingState, MonthPicker, Seg, Spinner, Switch, bankKey, useAsync } from './components.jsx';
 
 const shortDate = (s) => parseYmd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const curName = (c) => (c === 'USD' ? 'USD' : 'Riel');
@@ -114,11 +114,13 @@ const FILTERS = [['all', 'All'], ['out', 'Money out'], ['in', 'Money in'], ['ban
 export function HistoryScreen({ meta, month, setMonth, entries, onOpen, loading, error, onRetry }) {
   const [q, setQ] = useState('');
   const [f, setF] = useState('all');
+  const [bank, setBank] = useState('');
   const list = useMemo(() => {
     const ql = q.trim().toLowerCase();
     return entries.filter((e) => (f === 'all' || e.type === f || e.source === f)
+      && (!bank || bankKey(e.bank) === bank)
       && (!ql || `${e.cat} ${e.note} ${e.counterparty || ''} ${e.amount} ${e.ref || ''}`.toLowerCase().includes(ql)));
-  }, [entries, q, f]);
+  }, [entries, q, f, bank]);
   const s = sums(list);
   return (
     <>
@@ -130,6 +132,7 @@ export function HistoryScreen({ meta, month, setMonth, entries, onOpen, loading,
       <div className="chips scroll-x" role="group" aria-label="Filter">
         {FILTERS.map(([k, l]) => <button key={k} type="button" aria-pressed={f === k} onClick={() => setF(k)}>{l}</button>)}
       </div>
+      <BankFilter value={bank} onChange={setBank} />
       {list.length > 0 && (
         <p className="result-line small num">
           <span className="muted">{list.length} {list.length === 1 ? 'payment' : 'payments'}</span>
@@ -247,14 +250,13 @@ export function StatsScreen({ meta, month, setMonth, entries, loading, error, on
 
 /* ======================= Automations ======================= */
 export function AutoScreen({ meta, version, view, setView, onOpen, onReview, onEditRepeat, onChanged, toast }) {
-  const [logged, setLogged] = useState([]);
   const [repeats, setRepeats] = useState([]);
   const [summary, setSummary] = useState(null);
 
   useEffect(() => {
     let on = true;
-    Promise.all([api('GET', '/alerts?status=logged&limit=8'), api('GET', '/recurring'), api('GET', '/summary')])
-      .then(([l, r, s]) => { if (on) { setLogged(l); setRepeats(r); setSummary(s); } })
+    Promise.all([api('GET', '/recurring'), api('GET', '/summary')])
+      .then(([r, s]) => { if (on) { setRepeats(r); setSummary(s); } })
       .catch(() => {});
     return () => { on = false; };
   }, [version]);
@@ -268,7 +270,7 @@ export function AutoScreen({ meta, version, view, setView, onOpen, onReview, onE
         { value: 'repeat', label: 'Repeat', count: 0 },
         { value: 'summary', label: 'Summary', count: 0 },
       ]} />
-      {view === 'alerts' && <AlertsView meta={meta} version={version} logged={logged.filter((a) => a.entry)} onOpen={onOpen} onReview={onReview} onChanged={onChanged} toast={toast} saveSetting={saveSetting} />}
+      {view === 'alerts' && <AlertsView meta={meta} version={version} onOpen={onOpen} onReview={onReview} onChanged={onChanged} toast={toast} saveSetting={saveSetting} />}
       {view === 'repeat' && (
         <>
           <div className="sec-h">
@@ -299,10 +301,12 @@ export function AutoScreen({ meta, version, view, setView, onOpen, onReview, onE
   );
 }
 
-function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast, saveSetting }) {
+function AlertsView({ meta, version, onOpen, onReview, onChanged, toast, saveSetting }) {
   const [paste, setPaste] = useState('');
+  const [bank, setBank] = useState('');
   const [page, setPage] = useState(1);
   const [review, setReview] = useState(null);
+  const [logged, setLogged] = useState([]);
   const [reviewPending, setReviewPending] = useState(true);
   const [reviewError, setReviewError] = useState('');
   const [selection, setSelection] = useState(null);
@@ -317,15 +321,34 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
     let active = true;
     setReviewPending(true);
     setReviewError('');
-    api('GET', `/alerts/review?page=${page}`).then((data) => {
-      if (active) setReview(data);
+    const bankQuery = bank ? `&bank=${bank}` : '';
+    Promise.all([
+      api('GET', `/alerts/review?page=${page}${bankQuery}`),
+      api('GET', `/alerts?status=logged&limit=8${bankQuery}`),
+    ]).then(([data, recent]) => {
+      if (!active) return;
+      if (bank && data.bank !== bank) throw new Error('Could not load alerts for the selected bank.');
+      setReview(data);
+      setLogged(recent.filter((a) => a.entry));
     }).catch((error) => {
       if (active) setReviewError(error.message);
     }).finally(() => {
       if (active) setReviewPending(false);
     });
     return () => { active = false; };
-  }, [page, version]);
+  }, [bank, page, version]);
+
+  const changeBank = (next) => {
+    if (next === bank) return;
+    setBank(next);
+    setPage(1);
+    setSelection(null);
+    setReview(null);
+    setLogged([]);
+    setReviewPending(true);
+    setReviewError('');
+    approval.setError('');
+  };
 
   const toggle = (id) => setSelection((current) => {
     const ids = current?.snapshot === review.snapshot ? current.ids : [];
@@ -336,7 +359,7 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
     setApprovalAction(all ? 'all' : 'selected');
     try {
       const choice = all ? { all: true } : { ids: selected };
-      const result = await api('POST', '/alerts/approve', { ...choice, snapshot: review.snapshot });
+      const result = await api('POST', '/alerts/approve', { ...choice, snapshot: review.snapshot, bank: review.bank });
       setSelection(null);
       setReview(null);
       const message = `Approved ${result.approved} transaction${result.approved === 1 ? '' : 's'}.`;
@@ -357,13 +380,14 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
   });
   return (
     <>
+      <BankFilter value={bank} onChange={changeBank} disabled={approval.busy} />
       <h2>Needs a check</h2>
       {review?.readyCount > 0 && (
         <div className="review-actions" aria-busy={approval.busy}>
-          <button type="button" className="btn sm" onClick={() => approve(false)} disabled={!selected.length || approval.busy || reviewPending}>
+          <button type="button" className="btn sm" onClick={() => approve(false)} disabled={!selected.length || approval.busy || reviewPending || !!reviewError}>
             {approval.busy && approvalAction === 'selected' ? <><Spinner />Approving…</> : `Approve selected (${selected.length})`}
           </button>
-          <button type="button" className="btn sm ghost" onClick={() => approve(true)} disabled={approval.busy || reviewPending}>
+          <button type="button" className="btn sm ghost" onClick={() => approve(true)} disabled={approval.busy || reviewPending || !!reviewError}>
             {approval.busy && approvalAction === 'all' ? <><Spinner />Approving…</> : `Approve all ready (${review.readyCount})`}
           </button>
           {selected.length > 0 && <button type="button" className="btn sm ghost" onClick={() => setSelection(null)} disabled={approval.busy}>Clear selection</button>}
@@ -397,7 +421,7 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
             </div>
           ))}
         </div>
-      ) : !reviewError && (review ? <p className="muted small" style={{ margin: '0 4px' }}>All clear. Nothing waiting.</p> : <LoadingState label="Loading alerts…" />)}
+      ) : !reviewError && (review ? <p className="muted small" style={{ margin: '0 4px' }}>{bank ? 'No alerts from this bank need a check.' : 'All clear. Nothing waiting.'}</p> : <LoadingState label="Loading alerts…" />)}
       {review?.pages > 1 && (
         <div className="review-pages">
           <button type="button" className="btn sm ghost" onClick={() => setPage(review.page - 1)} disabled={review.page === 1 || approval.busy || reviewPending}>Previous</button>
@@ -411,7 +435,7 @@ function AlertsView({ meta, version, logged, onOpen, onReview, onChanged, toast,
         <div className="list">
           {logged.map((a) => <EntryRow key={a.id} e={a.entry} onClick={onOpen} />)}
         </div>
-      ) : <p className="muted small" style={{ margin: '0 4px' }}>Nothing yet. Forward an alert to your bot or paste one below.</p>}
+      ) : review && !reviewError && <p className="muted small" style={{ margin: '0 4px' }}>{bank ? 'No logged alerts from this bank yet.' : 'Nothing yet. Forward an alert to your bot or paste one below.'}</p>}
 
       <h2>Paste an alert</h2>
       <div className="card">

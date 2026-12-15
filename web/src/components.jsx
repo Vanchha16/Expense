@@ -9,10 +9,25 @@ import abaLogo from './assets/banks/aba.webp';
 import acledaLogo from './assets/banks/acleda.webp';
 
 const BANK_LOGOS = new Map([['wing', wingLogo], ['aba', abaLogo], ['acleda', acledaLogo]]);
+const BANK_FILTERS = [['', 'All banks'], ['wing', 'Wing'], ['aba', 'ABA'], ['acleda', 'ACLEDA']];
+
+export const bankKey = (bank) => bank?.trim().toLowerCase().replace(/ bank$/, '');
 
 export function BankIcon({ bank, size = 16, fallback = <Landmark size={size} aria-hidden="true" /> }) {
-  const logo = BANK_LOGOS.get(bank?.trim().toLowerCase().replace(/\s+bank$/, ''));
+  const logo = BANK_LOGOS.get(bankKey(bank));
   return logo ? <img className="bank-logo" src={logo} width={size} height={size} alt="" /> : fallback;
+}
+
+export function BankFilter({ value, onChange, disabled = false }) {
+  return (
+    <div className="chips bank-filter" role="group" aria-label="Bank filter">
+      {BANK_FILTERS.map(([key, label]) => (
+        <button key={key} type="button" aria-pressed={value === key} disabled={disabled} onClick={() => onChange(key)}>
+          {key && <BankIcon bank={key} />}{label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 const CAT_ICONS = {
