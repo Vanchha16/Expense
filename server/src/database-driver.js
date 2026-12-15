@@ -37,7 +37,7 @@ export function sqliteDriver(db) {
 }
 
 // The shared repository only supplies application-owned SQL. Its values remain bound parameters.
-const expenseTables = /\b(FROM|INTO|JOIN|UPDATE) (entries|alerts|recurring|loans|loan_payments|settings)\b/gi;
+const expenseTables = /\b(FROM|INTO|JOIN|UPDATE) (entries|alerts|recurring|loans|loan_payments|settings|telegram_quick_adds)\b/gi;
 function postgresQuery(sql, accountScope) {
   let index = 0;
   const schema = accountScope ? 'expense_accounts' : 'expense_private';

@@ -146,7 +146,7 @@ export class TelegramBot {
 
     // "2.5 coffee", "15000 lunch", "+300 salary": a payment typed by hand.
     const quick = !msg.forward_origin && !msg.forward_date && parseQuickAdd(text);
-    if (quick) return this.quickAdd(quick, chatId);
+    if (quick) return this.quickAdd(quick, chatId, msg.message_id);
 
     // Forwarded messages keep their original send time; use it when the alert has no date of its own.
     const origSec = msg.forward_origin?.date || msg.forward_date || msg.date;
@@ -154,15 +154,19 @@ export class TelegramBot {
     return this.send(replyFor(result), chatId);
   }
 
-  async quickAdd({ type, amount, cur, note }, chatId) {
+  async quickAdd({ type, amount, cur, note }, chatId, messageId) {
+    if (!Number.isSafeInteger(messageId) || messageId <= 0) return;
+    const messageKey = `telegram:quick-add:${chatId}:${messageId}`;
     const cat = await quickCategory({ type, note });
     const now = localNow(this.tz);
-    let entry;
+    let result;
     try {
-      entry = await this.repo.createEntry({ type, amount, cur, cat, note, date: now.date, time: now.time });
+      result = await this.repo.createTelegramQuickAdd({ type, amount, cur, cat, note, date: now.date, time: now.time }, messageKey);
     } catch (e) {
       return this.send(`I couldn't add that: ${e.message}`, chatId);
     }
+    const { entry, duplicate } = result;
+    if (duplicate) return;
     if (!entry) return this.send('That amount is too small to add.', chatId);
     const money = signed(type === 'in' ? entry.amount : -entry.amount, cur);
     return this.send(`✅ Added ${money} · ${cat}${note ? `\n📝 ${note}` : ''}\n🕒 Today ${now.time}`, chatId, {

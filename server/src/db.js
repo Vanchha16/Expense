@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS entries (
 CREATE INDEX IF NOT EXISTS ix_entries_date ON entries(date);
 CREATE INDEX IF NOT EXISTS ix_entries_counterparty ON entries(counterparty, type);
 
+CREATE TABLE IF NOT EXISTS telegram_quick_adds (
+  message_key TEXT NOT NULL PRIMARY KEY
+);
+
 CREATE TABLE IF NOT EXISTS alerts (
   id TEXT PRIMARY KEY,
   raw_text TEXT NOT NULL,

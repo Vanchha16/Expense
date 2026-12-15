@@ -173,6 +173,17 @@ export function createSqlRepo(driver, db) {
       if (changed === 0) return null;
       return this.getEntry(id);
     },
+    async createTelegramQuickAdd(input, messageKey) {
+      return driver.transaction('write', async (connection) => {
+        // Keep the marker independent of the payment so a retry after Undo cannot recreate it.
+        const accepted = await connection.execute('INSERT INTO telegram_quick_adds (message_key) VALUES (?) ON CONFLICT DO NOTHING', [messageKey]);
+        if (!accepted) return { duplicate: true, entry: null };
+        const store = createSqlRepo(connection);
+        const entry = await store.createEntry(input, { dedupeKey: messageKey });
+        // A restored payment can already have this key even if its message marker is missing.
+        return { entry, duplicate: !entry && await store.entryExistsWithKey(messageKey) };
+      });
+    },
     async updateEntry(id, input) {
       const old = await this.getEntry(id);
       if (!old) return null;
