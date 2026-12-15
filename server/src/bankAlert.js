@@ -197,9 +197,11 @@ export function parseBankAlert(raw, ctx) {
   };
 }
 
-export function dedupeKey(text, bank, ref) {
+export function dedupeKey(text, bank, ref, notificationAt) {
   if (ref) return `alert:${(bank || 'bank').toLowerCase()}:${ref.toUpperCase()}`;
-  return 'alert:h:' + hash(normalize(text).toLowerCase());
+  const fingerprint = hash(normalize(text).toLowerCase());
+  if (notificationAt) return `alert:notification:${(bank || 'bank').toLowerCase()}:${notificationAt}:${fingerprint}`;
+  return `alert:h:${fingerprint}`;
 }
 
 // 64-bit text fingerprint (two 32-bit FNV-1a style lanes) for spotting the same alert sent twice.

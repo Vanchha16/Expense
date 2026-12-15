@@ -1,7 +1,7 @@
 import { dedupeKey, detectBank, normalize, parseBankAlert } from './bankAlert.js';
 import { pickCategory } from './categorize.js';
 import { cleanEntry, roundAmount, ValidationError } from './model.js';
-import { localNow } from './time.js';
+import { isYmd, localNow } from './time.js';
 
 const REVIEW_PAGE_SIZE = 50;
 const BANK_NAMES = new Map([['wing', 'Wing'], ['aba', 'ABA'], ['acleda', 'ACLEDA']]);
@@ -21,6 +21,18 @@ export function sourceBankForIngest(value, text) {
   if (value !== undefined) return BANK_NAMES.get(readBankFilter(value));
   // Earlier iPhone shortcuts put the source bank on a line of its own.
   return BANK_NAMES.get(normalizeAlertBank(normalize(text).split('\n', 1)[0]));
+}
+
+export function notificationDateForIngest(value) {
+  if (value === undefined) return undefined;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+      && isYmd(value.slice(0, 10))) {
+    const day = value.slice(0, 10);
+    const calendarDate = new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10);
+    const date = new Date(value);
+    if (calendarDate === day && Number.isFinite(date.getTime())) return date;
+  }
+  throw new ValidationError('notificationAt must be an ISO 8601 date and time with a time zone.');
 }
 
 function approvalFields(alert) {
@@ -87,7 +99,7 @@ export async function approveAlerts(repo, body) {
     }
     return result;
   };
-  return repo.withAlertApproval ? repo.withAlertApproval(approve) : approve(repo);
+  return repo.withAlertWrite ? repo.withAlertWrite(approve) : approve(repo);
 }
 
 export async function listAlertsWithEntries(repo, { status: requestedStatus, limit, bank: requestedBank }) {
@@ -104,14 +116,22 @@ export async function listAlertsWithEntries(repo, { status: requestedStatus, lim
  * Takes one alert message from Telegram, an SMS forwarder or the paste box.
  * Returns { status: 'logged' | 'pending' | 'duplicate', entry?, alert?, parsed }.
  */
-export async function ingestAlert(repo, { text, channel, receivedAt = new Date(), tz, sourceBank }) {
+export async function ingestAlert(repo, { text, channel, receivedAt = new Date(), tz, sourceBank, notificationAt }) {
   const raw = String(text ?? '').trim();
   if (!raw) return { status: 'ignored', parsed: null };
   const now = localNow(tz);
-  const msg = localNow(tz, receivedAt);
+  const msg = localNow(tz, notificationAt ?? receivedAt);
   const parsed = parseBankAlert(raw, { today: now.date, messageDate: msg.date, messageTime: msg.time, sourceBank });
+  if (notificationAt && !parsed.ref) {
+    parsed.dedupeKey = dedupeKey(raw, parsed.bank, null, notificationAt.toISOString());
+    return repo.withAlertWrite((store) => saveAlert(store, raw, parsed, channel, sourceBank, true));
+  }
+  return saveAlert(repo, raw, parsed, channel, sourceBank, false);
+}
 
-  if (await repo.entryExistsWithKey(parsed.dedupeKey) || await repo.pendingAlertWithKey(parsed.dedupeKey)) {
+async function saveAlert(repo, raw, parsed, channel, sourceBank, isNotification) {
+  const seen = isNotification ? await repo.alertExistsWithKey(parsed.dedupeKey) : await repo.pendingAlertWithKey(parsed.dedupeKey);
+  if (seen || await repo.entryExistsWithKey(parsed.dedupeKey)) {
     return { status: 'duplicate', parsed };
   }
   if (sourceBank && parsed.ref) {
