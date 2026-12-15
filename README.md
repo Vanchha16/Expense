@@ -129,7 +129,9 @@ Content-Type: application/json
 
 Plain-text bodies and the `message`, `body` and `msg` field names are accepted too.
 
-When the Telegram bot is connected, a payment logged this way (or one saved for review) also sends you a Telegram message, so you hear about it without opening the app. Alerts you forward to the bot already get a reply, and duplicates stay quiet.
+For a bank app notification in iPhone Shortcuts, add a JSON Text field named `bank` with `Wing`, `ABA`, or `ACLEDA` as its value. Set `text` to the notification title and body, and set `channel` to `paste` to skip Telegram confirmations. Expense uses `bank` to identify the source and reads the amount and direction from `text`. Shortcuts that already put the source bank on the first line can keep sending that format.
+
+Imports using the default SMS channel send a confirmation if the Telegram bot is connected. Duplicates stay quiet.
 
 ## How alerts are read
 

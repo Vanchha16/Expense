@@ -256,6 +256,12 @@ export function createSqlRepo(driver, db) {
     async pendingAlertWithKey(key) {
       return (await q(`SELECT 1 FROM alerts WHERE dedupe_key = ? AND status = 'pending' LIMIT 1`, [key])).length > 0;
     },
+    async hasImportedAlert(key, rawText) {
+      const matches = await q(`SELECT 1 FROM alerts WHERE dedupe_key = ? AND raw_text = ?
+        AND (status = 'pending' OR (status = 'logged' AND entry_id IN (SELECT id FROM entries))) LIMIT 1`,
+      [key, rawText.slice(0, 4000)]);
+      return matches.length > 0;
+    },
     async setAlertStatus(id, status, entryId = null) {
       await run('UPDATE alerts SET status = ?, entry_id = COALESCE(?, entry_id) WHERE id = ?', [status, entryId, id]);
       return this.getAlert(id);

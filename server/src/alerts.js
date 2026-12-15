@@ -1,9 +1,10 @@
-import { parseBankAlert } from './bankAlert.js';
+import { dedupeKey, detectBank, normalize, parseBankAlert } from './bankAlert.js';
 import { pickCategory } from './categorize.js';
 import { cleanEntry, roundAmount, ValidationError } from './model.js';
 import { localNow } from './time.js';
 
 const REVIEW_PAGE_SIZE = 50;
+const BANK_NAMES = new Map([['wing', 'Wing'], ['aba', 'ABA'], ['acleda', 'ACLEDA']]);
 
 export function normalizeAlertBank(value) {
   return typeof value === 'string' ? value.trim().toLowerCase().replace(/ bank$/, '') : '';
@@ -12,8 +13,14 @@ export function normalizeAlertBank(value) {
 function readBankFilter(value) {
   if (value === undefined) return undefined;
   const bank = normalizeAlertBank(value);
-  if (!['wing', 'aba', 'acleda'].includes(bank)) throw new ValidationError('Choose Wing, ABA, or ACLEDA.');
+  if (!BANK_NAMES.has(bank)) throw new ValidationError('Choose Wing, ABA, or ACLEDA.');
   return bank;
+}
+
+export function sourceBankForIngest(value, text) {
+  if (value !== undefined) return BANK_NAMES.get(readBankFilter(value));
+  // Earlier iPhone shortcuts put the source bank on a line of its own.
+  return BANK_NAMES.get(normalizeAlertBank(normalize(text).split('\n', 1)[0]));
 }
 
 function approvalFields(alert) {
@@ -97,15 +104,22 @@ export async function listAlertsWithEntries(repo, { status: requestedStatus, lim
  * Takes one alert message from Telegram, an SMS forwarder or the paste box.
  * Returns { status: 'logged' | 'pending' | 'duplicate', entry?, alert?, parsed }.
  */
-export async function ingestAlert(repo, { text, channel, receivedAt = new Date(), tz }) {
+export async function ingestAlert(repo, { text, channel, receivedAt = new Date(), tz, sourceBank }) {
   const raw = String(text ?? '').trim();
   if (!raw) return { status: 'ignored', parsed: null };
   const now = localNow(tz);
   const msg = localNow(tz, receivedAt);
-  const parsed = parseBankAlert(raw, { today: now.date, messageDate: msg.date, messageTime: msg.time });
+  const parsed = parseBankAlert(raw, { today: now.date, messageDate: msg.date, messageTime: msg.time, sourceBank });
 
   if (await repo.entryExistsWithKey(parsed.dedupeKey) || await repo.pendingAlertWithKey(parsed.dedupeKey)) {
     return { status: 'duplicate', parsed };
+  }
+  if (sourceBank && parsed.ref) {
+    // A repeat delivery may already be filed under the bank inferred by older versions.
+    const formerKey = dedupeKey(raw, detectBank(normalize(raw)), parsed.ref);
+    if (formerKey !== parsed.dedupeKey && await repo.hasImportedAlert(formerKey, raw)) {
+      return { status: 'duplicate', parsed };
+    }
   }
 
   const settings = await repo.getSettings();

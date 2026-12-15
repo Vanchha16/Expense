@@ -133,6 +133,62 @@ test('an SMS-forwarded payment sends a Telegram message; a duplicate or a paste 
   assert.equal(sent.length, 1);
 });
 
+async function postNotificationFixture(t, body, path = '/api/ingest') {
+  const response = await call('POST', path, body);
+  const { entry, alert } = response.body;
+  if (entry) {
+    t.after(async () => {
+      await repo.deleteEntry(entry.id);
+      db.prepare('DELETE FROM alerts WHERE id = ?').run(alert.id);
+    });
+  }
+  return response;
+}
+
+test('notification ingest uses the source bank for the payment and its reference', async (t) => {
+  const text = 'Received from TEST PAYEE\nAmount: $2.50\nSender Bank: ABA\nRef: SOURCE314159';
+  const before = sent.length;
+  const explicit = await postNotificationFixture(t, { text, channel: 'paste', bank: 'Wing Bank' });
+  assert.equal(explicit.status, 201);
+  assert.deepEqual([explicit.body.entry.bank, explicit.body.entry.type, explicit.body.entry.amount], ['Wing', 'in', 2.5]);
+  assert.equal(explicit.body.alert.channel, 'paste');
+  assert.equal(explicit.body.alert.parsed.dedupeKey, 'alert:wing:SOURCE314159');
+  assert.equal(sent.length, before);
+
+  const repeat = await postNotificationFixture(t, { text: `Wing Bank\n${text}`, channel: 'paste' });
+  assert.equal(repeat.status, 200);
+  assert.equal(repeat.body.status, 'duplicate');
+
+  const legacy = await postNotificationFixture(t, {
+    text: 'ACLEDA\nReceived USD 3.00 from TEST via ABA. Ref: SOURCE271828', channel: 'paste',
+  });
+  assert.equal(legacy.status, 201);
+  assert.equal(legacy.body.entry.bank, 'ACLEDA');
+
+  const bankOnly = await postNotificationFixture(t, { text: 'Received USD 4.50', channel: 'paste', bank: 'ABA' });
+  assert.equal(bankOnly.status, 201);
+  assert.equal(bankOnly.body.entry.bank, 'ABA');
+
+  const invalid = await postNotificationFixture(t, { text, channel: 'paste', bank: 'Unknown' });
+  assert.equal(invalid.status, 400);
+  assert.match(invalid.body.error, /Choose Wing, ABA, or ACLEDA/);
+});
+
+test('notification ingest recognises a replay of the exact alert saved under its old bank', async (t) => {
+  const text = 'Wing Bank\nReceived USD 5.00 from TEST via ABA. Ref: SOURCE141421';
+  const old = await postNotificationFixture(t, { text }, '/api/alerts');
+  assert.equal(old.body.entry.bank, 'ABA');
+  const replay = await postNotificationFixture(t, { text, channel: 'paste' });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.status, 'duplicate');
+
+  const distinct = await postNotificationFixture(t, {
+    text: 'Wing Bank\nTransferred to TEST via ABA\nAmount: $5.00\nRef: SOURCE141421', channel: 'paste',
+  });
+  assert.equal(distinct.status, 201);
+  assert.deepEqual([distinct.body.entry.bank, distinct.body.entry.type], ['Wing', 'out']);
+});
+
 test('auto-log off sends parsed alerts to review', async () => {
   await call('PUT', '/api/settings', { autoLogAlerts: false });
   const r = await call('POST', '/api/alerts', { text: '$3.00 paid by A B (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 31313131' });
