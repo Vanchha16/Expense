@@ -1,0 +1,22 @@
+$kind: http-request
+name: Review Wing alerts
+order: 1100
+method: GET
+url: '{{baseUrl}}/api/alerts/review?bank=wing'
+queryParams:
+  - key: bank
+    value: wing
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Pending alerts, counts, and the approval snapshot are scoped to Wing', () => {
+        pm.response.to.have.status(200);
+        const review = pm.response.json();
+        pm.expect(review.bank).to.eql('wing');
+        pm.expect(review.alerts).to.be.an('array');
+        pm.expect(review.readyCount).to.be.within(0, review.pendingCount);
+        pm.expect(review.snapshot).to.match(/^[a-f0-9]{64}$/);
+        review.alerts.forEach((alert) => pm.expect(alert.parsed.bank.trim().toLowerCase()).to.be.oneOf(['wing', 'wing bank']));
+        pm.collectionVariables.set('wingSnapshot', review.snapshot);
+      });

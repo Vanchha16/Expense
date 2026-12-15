@@ -242,10 +242,15 @@ export function createSqlRepo(driver, db) {
     async getAlert(id) {
       return mapAlert((await q('SELECT * FROM alerts WHERE id = ?', [id]))[0]);
     },
-    async listAlerts({ status, limit = 50 } = {}) {
-      const rows = status
-        ? await q('SELECT * FROM alerts WHERE status = ? ORDER BY received_at DESC, id DESC LIMIT ?', [status, limit])
-        : await q('SELECT * FROM alerts ORDER BY received_at DESC, id DESC LIMIT ?', [limit]);
+    async listAlerts({ status, bank, limit = 50 } = {}) {
+      const where = [], params = [];
+      if (status) { where.push('status = ?'); params.push(status); }
+      if (bank) {
+        where.push('entry_id IN (SELECT id FROM entries WHERE LOWER(TRIM(bank)) IN (?, ?))');
+        params.push(bank, `${bank} bank`);
+      }
+      const rows = await q(`SELECT * FROM alerts ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+        ORDER BY received_at DESC, id DESC LIMIT ?`, [...params, limit]);
       return rows.map(mapAlert);
     },
     async pendingAlertWithKey(key) {

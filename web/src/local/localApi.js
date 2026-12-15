@@ -2,7 +2,7 @@
 // for reading alerts, repeat payments and the summary, so the preview behaves like the real app.
 import { createStore } from './store.js';
 import { ValidationError } from '@server/model.js';
-import { ingestAlert, acceptAlert, listAlertReview, approveAlerts } from '@server/alerts.js';
+import { ingestAlert, acceptAlert, listAlertReview, approveAlerts, listAlertsWithEntries } from '@server/alerts.js';
 import { cleanRecurring, runDueRecurring } from '@server/recurring.js';
 import { buildDailySummary, reportDay } from '@server/summary.js';
 import { listLoans, createLoan, updateLoan, deleteLoan, addPayment, deletePayment, withStatus } from '@server/loans.js';
@@ -55,17 +55,13 @@ const routes = [
   ['PUT', /^\/entries\/([\w-]+)$/, async ([, id], q, b) => (await store.repo.updateEntry(id, b || {})) || notFound()],
   ['DELETE', /^\/entries\/([\w-]+)$/, async ([, id]) => ((await store.repo.deleteEntry(id)) ? null : notFound())],
 
-  ['GET', /^\/alerts\/review$/, (m, q) => listAlertReview(store.repo, q.page)],
+  ['GET', /^\/alerts\/review$/, (m, q) => listAlertReview(store.repo, q.page, q.bank)],
   ['POST', /^\/alerts\/approve$/, async (m, q, body) => {
     const result = await approveAlerts(store.repo, body);
     if (result.error) throw new LocalApiError(result.error, 409);
     return result;
   }],
-  ['GET', /^\/alerts$/, async (m, q) => {
-    const alerts = await store.repo.listAlerts({ status: q.status, limit: Math.min(Number(q.limit) || 50, 200) });
-    for (const a of alerts) if (a.entryId) a.entry = await store.repo.getEntry(a.entryId);
-    return alerts.filter((a) => !a.entryId || a.entry || a.status !== 'logged');
-  }],
+  ['GET', /^\/alerts$/, (m, q) => listAlertsWithEntries(store.repo, q)],
   ['POST', /^\/alerts$/, async (m, q, b) => {
     if (!b?.text || typeof b.text !== 'string') throw new ValidationError('Paste the alert text');
     const r = await ingestAlert(store.repo, { text: b.text, channel: 'paste', tz: TZ });

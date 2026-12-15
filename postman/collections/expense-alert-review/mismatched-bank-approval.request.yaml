@@ -1,0 +1,16 @@
+$kind: http-request
+name: Reject a snapshot used with a different bank
+order: 2100
+method: POST
+url: '{{baseUrl}}/api/alerts/approve'
+body:
+  type: json
+  content: '{"all":true,"bank":"aba","snapshot":"{{wingSnapshot}}"}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('A Wing snapshot cannot approve ABA alerts', () => {
+        pm.response.to.have.status(409);
+        pm.expect(pm.response.json().error).to.include('review list changed');
+      });

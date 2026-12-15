@@ -5,6 +5,17 @@ import { localNow } from './time.js';
 
 const REVIEW_PAGE_SIZE = 50;
 
+export function normalizeAlertBank(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase().replace(/ bank$/, '') : '';
+}
+
+function readBankFilter(value) {
+  if (value === undefined) return undefined;
+  const bank = normalizeAlertBank(value);
+  if (!['wing', 'aba', 'acleda'].includes(bank)) throw new ValidationError('Choose Wing, ABA, or ACLEDA.');
+  return bank;
+}
+
 function approvalFields(alert) {
   const parsed = alert.parsed;
   if (!parsed || (parsed.ok !== true && !String(parsed.dedupeKey || '').startsWith('statement:wing:'))) return null;
@@ -17,8 +28,9 @@ function approvalFields(alert) {
   }
 }
 
-async function getReview(repo) {
-  const pending = await repo.listAlerts({ status: 'pending', limit: Number.MAX_SAFE_INTEGER });
+async function getReview(repo, bank) {
+  const alerts = await repo.listAlerts({ status: 'pending', limit: Number.MAX_SAFE_INTEGER });
+  const pending = bank ? alerts.filter((a) => normalizeAlertBank(a.parsed?.bank) === bank) : alerts;
   const ready = new Map();
   for (const alert of pending) {
     const fields = approvalFields(alert);
@@ -30,31 +42,33 @@ async function getReview(repo) {
     const { bank, counterparty, ref, dedupeKey } = alert.parsed;
     return [id, fields, bank, counterparty, ref, alert.dedupeKey ?? dedupeKey];
   });
-  const bytes = new TextEncoder().encode(JSON.stringify(fingerprint));
+  const bytes = new TextEncoder().encode(JSON.stringify(bank ? [bank, fingerprint] : fingerprint));
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   const snapshot = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
   return { pending, ready, snapshot };
 }
 
-export async function listAlertReview(repo, requestedPage) {
-  const { pending, ready, snapshot } = await getReview(repo);
+export async function listAlertReview(repo, requestedPage, requestedBank) {
+  const bank = readBankFilter(requestedBank);
+  const { pending, ready, snapshot } = await getReview(repo, bank);
   const pages = Math.max(1, Math.ceil(pending.length / REVIEW_PAGE_SIZE));
   const requested = Number(requestedPage);
   const page = Number.isSafeInteger(requested) ? Math.max(1, Math.min(pages, requested)) : 1;
   const start = (page - 1) * REVIEW_PAGE_SIZE;
   const alerts = pending.slice(start, start + REVIEW_PAGE_SIZE).map((alert) => ({ ...alert, canApprove: ready.has(alert.id) }));
-  return { alerts, page, pages, pendingCount: pending.length, readyCount: ready.size, snapshot };
+  return { alerts, page, pages, pendingCount: pending.length, readyCount: ready.size, snapshot, bank };
 }
 
 export async function approveAlerts(repo, body) {
-  const { all, ids, snapshot } = body || {};
+  const { all, ids, snapshot, bank: requestedBank } = body || {};
+  const bank = readBankFilter(requestedBank);
   const validSelection = Array.isArray(ids) && ids.length > 0 && ids.every((id) => typeof id === 'string' && id.length > 0);
   if (typeof snapshot !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot)
       || (all === true ? ids !== undefined : all !== undefined || !validSelection)) {
     throw new ValidationError('Choose all ready transactions or select specific transactions.');
   }
   const approve = async (store) => {
-    const current = await getReview(store);
+    const current = await getReview(store, bank);
     if (snapshot !== current.snapshot) return { error: 'The review list changed. Check the latest transactions and try again.' };
     const targets = all ? [...current.ready.keys()] : [...new Set(ids)];
     if (targets.some((id) => !current.ready.has(id))) throw new ValidationError('Select only transactions ready to approve.');
@@ -67,6 +81,16 @@ export async function approveAlerts(repo, body) {
     return result;
   };
   return repo.withAlertApproval ? repo.withAlertApproval(approve) : approve(repo);
+}
+
+export async function listAlertsWithEntries(repo, { status: requestedStatus, limit, bank: requestedBank }) {
+  const status = ['pending', 'logged', 'dismissed', 'duplicate'].includes(requestedStatus) ? requestedStatus : undefined;
+  const bank = readBankFilter(requestedBank);
+  if (bank && status !== 'logged') throw new ValidationError('Use a bank filter with logged alerts or the review list.');
+  const alerts = await repo.listAlerts({ status, bank, limit: Math.min(Number(limit) || 50, 200) });
+  // Logged alerts carry the saved payment, including any corrections made during review.
+  for (const alert of alerts) if (alert.entryId) alert.entry = await repo.getEntry(alert.entryId);
+  return alerts.filter((a) => !a.entryId || a.entry || a.status !== 'logged');
 }
 
 /**

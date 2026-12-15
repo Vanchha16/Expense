@@ -1,0 +1,22 @@
+$kind: http-request
+name: Get recently logged Wing alerts
+order: 1200
+method: GET
+url: '{{baseUrl}}/api/alerts?status=logged&bank=wing&limit=8'
+queryParams:
+  - key: status
+    value: logged
+  - key: bank
+    value: wing
+  - key: limit
+    value: '8'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |
+      pm.test('Recently logged alerts return up to eight Wing payments', () => {
+        pm.response.to.have.status(200);
+        const alerts = pm.response.json();
+        pm.expect(alerts).to.be.an('array').with.lengthOf.at.most(8);
+        alerts.forEach((alert) => pm.expect(alert.entry.bank.trim().toLowerCase()).to.be.oneOf(['wing', 'wing bank']));
+      });
