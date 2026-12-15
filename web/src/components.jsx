@@ -110,10 +110,22 @@ export function Sheet({ title, onClose, canClose = true, children }) {
   useEffect(() => {
     const prev = document.activeElement;
     const previousOverflow = document.body.style.overflow;
-    const onKey = (e) => { if (e.key === 'Escape') requestClose(); };
+    const dialog = ref.current;
+    const onKey = (e) => {
+      if (e.key === 'Escape') requestClose();
+      if (e.key !== 'Tab') return;
+      const targets = [...dialog.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex]')]
+        .filter((item) => !item.disabled && item.tabIndex >= 0 && item.getClientRects().length);
+      const index = targets.indexOf(document.activeElement);
+      if (!targets.length || index < 0 || (e.shiftKey ? index === 0 : index === targets.length - 1)) {
+        e.preventDefault();
+        (targets[e.shiftKey ? targets.length - 1 : 0] || dialog).focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
-    ref.current?.querySelector('input, select, textarea, button:not(.close)')?.focus({ preventScroll: true });
+    const firstControl = !window.matchMedia('(pointer: coarse)').matches && dialog.querySelector('input, select, textarea, button:not(.close)');
+    (firstControl || dialog).focus({ preventScroll: true });
     return () => {
       document.removeEventListener('keydown', onKey);
       clearTimeout(closeTimer.current);
@@ -124,7 +136,7 @@ export function Sheet({ title, onClose, canClose = true, children }) {
   }, [requestClose]);
   return (
     <div className={`scrim${closing ? ' closing' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
         <div className="grab" />
         <div className="sheet-h">
           <h2>{title}</h2>

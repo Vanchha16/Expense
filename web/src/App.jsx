@@ -9,6 +9,7 @@ import { EntryForm, RepeatForm } from './forms.jsx';
 import { HomeScreen, HistoryScreen, StatsScreen, AutoScreen, SettingsScreen } from './screens.jsx';
 import { LoansScreen, LoanForm, LoanDetail } from './loans.jsx';
 import { MeetingsScreen } from './meetings.jsx';
+import { ProfileAvatar, useProfilePhoto } from './profile.jsx';
 
 const TABS = [
   { id: 'home', label: 'Home', icon: Home, title: 'Today' },
@@ -75,12 +76,12 @@ function ServerApp() {
       if (config.mode === 'account') {
         const { createClient } = await import('@supabase/supabase-js');
         if (!active) return;
-        const { auth } = createClient(config.url, config.publicKey, { auth: { detectSessionInUrl: false } });
+        const client = createClient(config.url, config.publicKey, { auth: { detectSessionInUrl: false } });
         setCode('');
         setAccountToken('');
-        setState({ auth, usernameDomain: config.usernameDomain });
+        setState({ client, usernameDomain: config.usernameDomain });
       } else if (active) {
-        setState({ auth: null });
+        setState({ client: null });
       }
     }
     setup().catch((error) => { if (active) setState({ error: error.message }); });
@@ -89,10 +90,11 @@ function ServerApp() {
 
   if (!state) return <StartupScreen />;
   if (state.error) return <StartupScreen error={state.error} onRetry={() => { setState(null); setAttempt((value) => value + 1); }} />;
-  return state.auth ? <AccountApp {...state} /> : <Tracker />;
+  return state.client ? <AccountApp {...state} /> : <Tracker />;
 }
 
-function AccountApp({ auth, usernameDomain }) {
+function AccountApp({ client, usernameDomain }) {
+  const { auth } = client;
   const [session, setSession] = useState(undefined);
   useEffect(() => {
     let lastUser;
@@ -110,7 +112,12 @@ function AccountApp({ auth, usernameDomain }) {
   }, [auth]);
   if (session === undefined) return <StartupScreen label="Checking your session…" />;
   if (!session) return <AccountLogin auth={auth} usernameDomain={usernameDomain} />;
-  return <Tracker key={session.user.id} account={{ auth, username: session.user.email.split('@')[0] }} />;
+  return <SignedInApp key={session.user.id} client={client} user={session.user} />;
+}
+
+function SignedInApp({ client, user }) {
+  const profile = useProfilePhoto(client.storage, user.id);
+  return <Tracker account={{ auth: client.auth, username: user.email.split('@')[0], profile }} />;
 }
 
 function Tracker({ account = null }) {
@@ -281,7 +288,7 @@ function Tracker({ account = null }) {
   const createLabel = tab === 'loans' ? 'Add a loan' : tab === 'home' || tab === 'history' ? 'Add a payment' : '';
   return (
     <>
-      <div className="app">
+      <div className="app" data-page={tab} data-create={createLabel ? 'true' : undefined}>
         <nav className="nav" aria-label="Main">
           <div className="nav-in">
             <div className="nav-brand"><span aria-hidden="true"><Wallet size={22} /></span>Expense</div>
@@ -289,7 +296,7 @@ function Tracker({ account = null }) {
               <button key={id} type="button" data-tab={id} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
                 <span className="nav-icon"><I size={20} aria-hidden="true" /></span>
                 <span>{label}</span>
-                {id === 'auto' && meta.pendingAlerts > 0 && <span className="badge" aria-label={`${meta.pendingAlerts} to review`}>{meta.pendingAlerts}</span>}
+                {id === 'auto' && meta.pendingAlerts > 0 && <span className="badge" aria-label={`${meta.pendingAlerts} to review`}>{meta.pendingAlerts > 99 ? '99+' : meta.pendingAlerts}</span>}
               </button>
             ))}
           </div>
@@ -298,7 +305,9 @@ function Tracker({ account = null }) {
           <div>{tab === 'home' && <p className="sub">{longDate(meta.today)}</p>}<h1 id="page-title">{T.title}</h1></div>
           <div className="top-btns">
             {showMeetings && tab !== 'meetings' && <button type="button" className="icon-btn" aria-label="Meetings" onClick={() => setTab('meetings')}><Mic size={20} /></button>}
-            {tab !== 'settings' && <button type="button" className="icon-btn" aria-label="Settings" onClick={() => setTab('settings')}><Settings size={20} /></button>}
+            {tab !== 'settings' && <button type="button" className={`icon-btn${account ? ' profile-link' : ''}`} aria-label={account ? 'Settings and profile' : 'Settings'} onClick={() => setTab('settings')}>
+              {account ? <ProfileAvatar src={account.profile.src} username={account.username} /> : <Settings size={20} />}
+            </button>}
             {createLabel && <button type="button" className="fab" aria-label={createLabel} onClick={tab === 'loans' ? addLoan : addEntry}>
               <Plus size={22} aria-hidden="true" /><span>{createLabel}</span>
             </button>}
