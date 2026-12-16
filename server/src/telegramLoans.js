@@ -19,7 +19,7 @@ export async function loanRows(repo, today) {
 }
 
 /** Text and buttons for a loan screen, or null when the data is not one. */
-export async function renderLoanScreen(repo, data, today) {
+export async function renderLoanScreen(repo, data, today, ask = null) {
   const [, kind, a, b] = String(data).split(':');
   if (kind === 'new' && DIR[a]) {
     const all = await repo.listLoans();
@@ -34,12 +34,12 @@ export async function renderLoanScreen(repo, data, today) {
     };
   }
   if (kind === 'who' && DIR[a]) {
-    const loan = await repo.getLoan(b);
-    if (!loan) return { text: 'That name is no longer there. Reply with a name and an amount, like Sok 20.', reply_markup: { inline_keyboard: [backRow] } };
+    const person = b === '-' ? ask?.name : (await repo.getLoan(b))?.person;
+    if (!person) return { text: 'That name is no longer there. Reply with a name and an amount, like Sok 20.', reply_markup: { inline_keyboard: [backRow] } };
     const rows = [];
     for (let i = 0; i < AMOUNTS.length; i += 4) rows.push(AMOUNTS.slice(i, i + 4).map(([amt, cur], j) => btn(fmt(amt, cur), `l:amt:${a}:${b}:${i + j}`)));
     return {
-      text: `🤝 ${a === 'L' ? `I lent ${loan.person}` : `I borrowed from ${loan.person}`} · how much?\n\nTap an amount, or reply with one like 12.5 or 30000.\n\nref new:${a}:${b}`,
+      text: `🤝 ${a === 'L' ? `I lent ${person}` : `I borrowed from ${person}`} · how much?\n\nTap an amount, or reply with one like 12.5 or 30000.\n\nref new:${a}:${b}`,
       reply_markup: { inline_keyboard: [...rows, [btn('‹ Names', `l:new:${a}`)]] },
     };
   }

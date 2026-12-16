@@ -105,6 +105,7 @@ export class TelegramBot {
     await this.api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
     if (!this.chatIds.includes(chatId) || !q.message) return;
     if (String(q.data).startsWith('l:')) return this.loanButton(q, chatId);
+    if (!String(q.data).startsWith('u')) await this.repo.setTelegramAsk(chatId, null);
     if (/^u[lp]:/.test(String(q.data))) return this.undoLoan(chatId, q.message.message_id, String(q.data));
     if (String(q.data).startsWith('u:')) return this.undoQuickAdd(chatId, q.message.message_id, String(q.data).slice(2));
     let data = q.data;
@@ -158,6 +159,7 @@ export class TelegramBot {
     // A tap on the old keyboard's Help also takes that keyboard away.
     if (cmd === 'help') return this.send(HELP, chatId, text.startsWith('/') ? {} : { reply_markup: { remove_keyboard: true } });
     if (cmd) {
+      await this.repo.setTelegramAsk(chatId, null);
       // Typed commands are removed so the chat only keeps the one menu message.
       await this.api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
       const legacyTap = !text.startsWith('/');
@@ -173,8 +175,11 @@ export class TelegramBot {
     }
 
     // A reply to a loan screen ("Sok 20", "12.5") answers its question.
-    const loanRef = String(msg.reply_to_message?.text || '').match(/\bref ((?:new:[LB](?::[\w-]{36})?)|(?:pay:[\w-]{36}))\s*$/);
-    if (loanRef && await this.loanReply(loanRef[1], text, chatId, msg)) return;
+    const loanRef = String(msg.reply_to_message?.text || '').match(/\bref ((?:new:[LB](?::(?:[\w-]{36}|-))?)|(?:pay:[\w-]{36}))\s*$/);
+    if (loanRef && await this.loanReply(loanRef[1], text, chatId, msg, { promptId: msg.reply_to_message.message_id, ask: await this.repo.getTelegramAsk(chatId) })) return;
+    // No swipe-reply needed: a plain message answers the question the loan screen just asked.
+    const asked = !loanRef && !msg.forward_origin && !msg.forward_date && await this.repo.getTelegramAsk(chatId);
+    if (asked && await this.loanReply(asked.ref, text, chatId, msg, { promptId: asked.messageId, ask: asked })) return;
 
     // "lent Sok 20", "Sok returned 10", "borrowed Dara 50", "repaid Dara 20": loans typed by hand.
     const loan = !msg.forward_origin && !msg.forward_date && parseLoanText(text);
@@ -277,11 +282,13 @@ export class TelegramBot {
     const today = localNow(this.tz).date;
     const [, kind, a, b, c] = String(q.data).split(':');
     const claim = `telegram:cb:${q.id}`;
+    const ask = await this.repo.getTelegramAsk(chatId);
     if (kind === 'amt') {
       const [amount, cur] = AMOUNTS[Number(c)] || [];
-      const loan = DIR[a] && amount && await this.repo.getLoan(b);
-      if (!loan) return;
-      return this.loanChat({ kind: a === 'L' ? 'lend' : 'borrow', person: loan.person, amount, cur }, chatId, msgId, { editId: msgId, claim });
+      const person = b === '-' ? ask?.name : (await this.repo.getLoan(b))?.person;
+      if (!DIR[a] || !amount || !person) return;
+      await this.repo.setTelegramAsk(chatId, null);
+      return this.loanChat({ kind: a === 'L' ? 'lend' : 'borrow', person, amount, cur }, chatId, msgId, { editId: msgId, claim });
     }
     if (kind === 'full' || kind === 'half') {
       const loan = (await listLoans(this.repo, today)).find((l) => l.id === a);
@@ -289,14 +296,19 @@ export class TelegramBot {
       const amount = kind === 'full' ? loan.left : Math.max(loan.cur === 'KHR' ? 1 : 0.01, Math.round((loan.left / 2) * (loan.cur === 'KHR' ? 1 : 100)) / (loan.cur === 'KHR' ? 1 : 100));
       return this.loanChat({ kind: loan.dir === 'lent' ? 'theyPaid' : 'iPaid', person: loan.person, amount, cur: loan.cur }, chatId, msgId, { loanId: loan.id, editId: msgId, claim });
     }
-    const screen = await renderLoanScreen(this.repo, q.data, today);
-    if (screen) await this.out(chatId, screen.text, { reply_markup: screen.reply_markup }, msgId);
+    const screen = await renderLoanScreen(this.repo, q.data, today, ask);
+    if (!screen) return;
+    // Remember what the screen asked for, so a plain typed message (not only a swipe-reply) answers it.
+    const ref = screen.text.match(/\bref (\S+)$/)?.[1];
+    await this.repo.setTelegramAsk(chatId, ref ? { ref, messageId: msgId, name: ref.endsWith(':-') ? ask?.name : undefined } : null);
+    await this.out(chatId, screen.text, { reply_markup: screen.reply_markup }, msgId);
   }
 
   /** A typed reply to a loan screen: a name and amount, an amount, or a pay-back amount. */
-  async loanReply(ref, text, chatId, msg) {
+  async loanReply(ref, text, chatId, msg, { promptId, ask = null } = {}) {
     const [kind, a, b] = ref.split(':');
-    const opts = { editId: msg.reply_to_message.message_id };
+    const opts = { editId: promptId };
+    const tidy = () => this.api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
     let done;
     if (kind === 'pay') {
       const money = parseAmountOnly(text);
@@ -306,15 +318,27 @@ export class TelegramBot {
     } else if (kind === 'new' && DIR[a]) {
       let who;
       if (b) {
-        const loan = await this.repo.getLoan(b);
-        const money = loan && parseAmountOnly(text);
-        who = money?.amount && { person: loan.person, ...money };
-      } else who = parseNameAmount(text);
+        const person = b === '-' ? ask?.name : (await this.repo.getLoan(b))?.person;
+        const money = person && parseAmountOnly(text);
+        who = money?.amount && { person, ...money };
+      } else {
+        who = parseNameAmount(text);
+        // Just a name: move on to the amount buttons for that name.
+        const name = !who && /^[^\d$៛+\-\n]{1,40}$/.test(text.trim()) ? text.trim().replace(/\s+/g, ' ') : null;
+        if (name) {
+          const next = { ref: `new:${a}:-`, messageId: promptId, name };
+          await this.repo.setTelegramAsk(chatId, next);
+          const screen = await renderLoanScreen(this.repo, `l:who:${a}:-`, localNow(this.tz).date, next);
+          await this.out(chatId, screen.text, { reply_markup: screen.reply_markup }, promptId);
+          await tidy();
+          return true;
+        }
+      }
       if (!who) return false;
       done = await this.loanChat({ kind: a === 'L' ? 'lend' : 'borrow', ...who }, chatId, msg.message_id, opts);
     } else return false;
-    // The answer replaces the prompt; the typed reply is no longer needed.
-    await this.api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
+    await this.repo.setTelegramAsk(chatId, null);
+    await tidy(); // the answer replaces the prompt; the typed message is no longer needed
     return done !== false;
   }
 

@@ -701,3 +701,46 @@ test('Telegram loan buttons: pick a name, an amount, pay in full or half, and an
   assert.match(last().text, /already paid back/);
   await cleanup();
 });
+
+test('Telegram loan prompts accept plain typed messages, not only swipe-replies', async () => {
+  sent = []; calls = [];
+  let id = 900;
+  const msgId = 980;
+  const last = () => calls.filter((c) => c.method === 'editMessageText').at(-1).body;
+  const tap = (data) => bot.handleUpdate({ update_id: id, callback_query: { id: `pl${id++}`, data, message: { message_id: msgId, chat: { id: 111 } } } });
+  const type = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
+  const mine = async () => (await call('GET', '/api/loans')).body.filter((l) => l.person.startsWith('Plain'));
+  const cleanup = async () => { for (const l of await mine()) await call('DELETE', `/api/loans/${l.id}`); };
+  await cleanup();
+
+  // Just a name, then an amount button: both without replying.
+  await tap('l:new:B');
+  await type('Plain yi');
+  assert.match(last().text, /I borrowed from Plain yi · how much\?/);
+  assert.match(last().text, /ref new:B:-$/);
+  const fifty = last().reply_markup.inline_keyboard.flat().find((b) => b.text === '$50.00');
+  assert.match(fifty.callback_data, /^l:amt:B:-:3$/);
+  await tap(fifty.callback_data);
+  assert.match(last().text, /^🤝 You borrowed \$50\.00 from Plain yi/);
+  assert.equal((await mine()).length, 1);
+
+  // Name and amount in one plain message ("Plain yi 20$").
+  await tap('l:new:B');
+  await type('Plain zed 20$');
+  assert.match(last().text, /^🤝 You borrowed \$20\.00 from Plain zed/);
+  assert.equal((await mine()).length, 2);
+
+  // The question is forgotten once answered: a plain amount now is just a quick add / not a loan.
+  assert.equal(await bot.repo.getTelegramAsk('111'), null);
+  const before = (await mine()).length;
+  await type('3 coffee');
+  assert.equal((await mine()).length, before);
+  assert.match(sent.at(-1).text, /^✅ Added −\$3\.00/);
+
+  // A pay-back amount typed plainly.
+  const loan = (await mine()).find((l) => l.person === 'Plain yi');
+  await tap(`l:pay:${loan.id}`);
+  await type('$20');
+  assert.match(last().text, /You paid back Plain yi \$20\.00[\s\S]*Left: \$30\.00/);
+  await cleanup();
+});
