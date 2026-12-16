@@ -4,7 +4,7 @@ import { config, checkConfig } from './config.js';
 import { connect } from './db.js';
 import { createRepo } from './repo.js';
 import { createApp } from './app.js';
-import { TelegramBot } from './telegram.js';
+import { TelegramBot, DEFAULT_LIMITS } from './telegram.js';
 import { createScheduler } from './scheduler.js';
 
 const problems = checkConfig();
@@ -18,7 +18,7 @@ const db = connect(config.dbPath);
 const repo = createRepo(db);
 
 const bot = config.telegram.token && config.telegram.mode !== 'off'
-  ? new TelegramBot({ token: config.telegram.token, chatIds: config.telegram.chatIds, tz: config.tz, repo })
+  ? new TelegramBot({ token: config.telegram.token, chatIds: config.telegram.chatIds, tz: config.tz, repo, limits: DEFAULT_LIMITS })
   : null;
 const scheduler = createScheduler({ repo, bot, tz: config.tz });
 
