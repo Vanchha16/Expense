@@ -547,3 +547,11 @@ test('a midnight report covers the day that just ended, once', async () => {
   assert.equal(sent.length, 2);
   assert.match(sent[1].text, /^Money yesterday · Mon,? 14 Dec 2026/);
 });
+
+test('Telegram message for an unreadable alert says what is wrong', async () => {
+  const { replyFor } = await import('../src/telegram.js');
+  const text = replyFor({ status: 'pending', alert: { rawText: 'ACLEDA', parsed: { bank: 'ACLEDA' }, reasons: ['No amount with a currency found'] } });
+  assert.match(text, /Needs a check: Amount not found · ACLEDA/);
+  assert.match(text, /No amount with a currency found/);
+  assert.match(text, /"ACLEDA"/);
+});

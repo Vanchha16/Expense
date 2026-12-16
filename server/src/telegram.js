@@ -256,6 +256,12 @@ export function replyFor(result) {
     return `Logged money ${e.type}: ${e.type === 'in' ? '+' : '−'}${fmt(e.amount, e.cur)} · ${e.cat}\n${who ? who + ' · ' : ''}${e.date}${e.time ? ' ' + e.time : ''}`;
   }
   if (result.status === 'duplicate') return 'Already logged this one.';
-  if (result.status === 'pending') return `Saved for review: ${result.alert.reasons.join('; ')}. Open the app to finish it.`;
+  if (result.status === 'pending') {
+    const a = result.alert;
+    const bank = a.parsed?.bank || a.bank;
+    const title = a.reasons.some((r) => /amount/i.test(r)) ? 'Amount not found' : 'Needs a check';
+    const raw = String(a.rawText || '').trim().slice(0, 200);
+    return `⚠️ Needs a check: ${title}${bank ? ` · ${bank}` : ''}\n${a.reasons.join('; ')}.${raw ? `\n📝 "${raw}"` : ''}\nOpen the app → Review to finish it.`;
+  }
   return 'Nothing to log.';
 }
