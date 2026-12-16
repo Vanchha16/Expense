@@ -744,3 +744,17 @@ test('Telegram loan prompts accept plain typed messages, not only swipe-replies'
   assert.match(last().text, /You paid back Plain yi \$20\.00[\s\S]*Left: \$30\.00/);
   await cleanup();
 });
+
+test('Telegram loan question closes after the first reply, even when it is not an answer', async () => {
+  sent = []; calls = [];
+  let id = 1000;
+  const type = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
+  await bot.handleUpdate({ update_id: id, callback_query: { id: `cq${id++}`, data: 'l:new:L', message: { message_id: 990, chat: { id: 111 } } } });
+  assert.ok(await bot.repo.getTelegramAsk('111'));
+  await type('3 coffee'); // not a name: a normal quick add, and the question is gone
+  assert.match(sent.at(-1).text, /^✅ Added −\$3\.00/);
+  assert.equal(await bot.repo.getTelegramAsk('111'), null);
+  const before = (await call('GET', '/api/loans')).body.length;
+  await type('Grab ride'); // would have become a loan name if the question were still open
+  assert.equal((await call('GET', '/api/loans')).body.length, before);
+});

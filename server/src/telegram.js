@@ -179,7 +179,10 @@ export class TelegramBot {
     if (loanRef && await this.loanReply(loanRef[1], text, chatId, msg, { promptId: msg.reply_to_message.message_id, ask: await this.repo.getTelegramAsk(chatId) })) return;
     // No swipe-reply needed: a plain message answers the question the loan screen just asked.
     const asked = !loanRef && !msg.forward_origin && !msg.forward_date && await this.repo.getTelegramAsk(chatId);
-    if (asked && await this.loanReply(asked.ref, text, chatId, msg, { promptId: asked.messageId, ask: asked })) return;
+    if (asked) {
+      if (await this.loanReply(asked.ref, text, chatId, msg, { promptId: asked.messageId, ask: asked })) return;
+      await this.repo.setTelegramAsk(chatId, null); // the first reply closes the question, even if it was not an answer
+    }
 
     // "lent Sok 20", "Sok returned 10", "borrowed Dara 50", "repaid Dara 20": loans typed by hand.
     const loan = !msg.forward_origin && !msg.forward_date && parseLoanText(text);
