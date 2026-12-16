@@ -604,3 +604,47 @@ test('Telegram review: dismiss, log a ready alert, and finish an unreadable one 
     await repo.updateSettings({ autoLogAlerts: settings.autoLogAlerts });
   }
 });
+
+test('Telegram loans: lend, they return, borrow, I repay, undo, and retries do not repeat', async () => {
+  const { parseLoanText } = await import('../src/loanChat.js');
+  assert.deepEqual(parseLoanText('lent Sok 20'), { kind: 'lend', person: 'Sok', amount: 20, cur: 'USD' });
+  assert.deepEqual(parseLoanText('I borrowed $50 from Dara Chan'), { kind: 'borrow', person: 'Dara Chan', amount: 50, cur: 'USD' });
+  assert.deepEqual(parseLoanText('Sok returned 10'), { kind: 'theyPaid', person: 'Sok', amount: 10, cur: 'USD' });
+  assert.deepEqual(parseLoanText('repaid Dara 40000'), { kind: 'iPaid', person: 'Dara', amount: 40000, cur: 'KHR' });
+  assert.equal(parseLoanText('Sok returned').amount, null);
+  assert.equal(parseLoanText('2.5 coffee'), null);
+  assert.equal(parseLoanText('lent Sok'), null);
+
+  sent = []; calls = [];
+  let id = 700;
+  const say = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
+  const loans = async () => (await call('GET', '/api/loans')).body.filter((l) => l.person === 'Testloan');
+
+  await say('lent Testloan 20');
+  assert.match(sent.at(-1).text, /^🤝 You lent Testloan \$20\.00\n🔴 Logged as money out/);
+  assert.equal((await loans())[0].dir, 'lent');
+  const dup = sent.length;
+  await bot.handleUpdate({ update_id: id - 1, message: { message_id: id - 1, chat: { id: 111 }, date: 1, text: 'lent Testloan 20' } }); // same message again
+  assert.equal(sent.length, dup);
+  assert.equal((await loans()).length, 1);
+
+  await say('Testloan returned 5');
+  assert.match(sent.at(-1).text, /^✅ Testloan paid you back \$5\.00\n🟢 Logged as money in\nLeft: \$15\.00/);
+  await say('testloan returned');
+  assert.match(sent.at(-1).text, /All paid back/);
+  await say('Testloan returned 1');
+  assert.match(sent.at(-1).text, /doesn't owe you anything/);
+
+  await say('borrowed Testloan 30');
+  await say('repaid Testloan 10');
+  assert.match(sent.at(-1).text, /^✅ You paid back Testloan \$10\.00\n🔴 Logged as money out\nLeft: \$20\.00/);
+  const undo = sent.at(-1).reply_markup.inline_keyboard[0][0].callback_data;
+  await bot.handleUpdate({ callback_query: { id: 'u', data: undo, message: { message_id: 5, chat: { id: 111 } } } });
+  assert.match(calls.filter((c) => c.method === 'editMessageText').at(-1).body.text, /^↩️ Removed the pay-back of \$10\.00/);
+  const borrowed = (await loans()).find((l) => l.dir === 'borrowed');
+  assert.equal(borrowed.payments.length, 0);
+  await say('repaid Testloan 99');
+  assert.match(sent.at(-1).text, /Only \$30\.00 is left/);
+
+  for (const l of await loans()) await call('DELETE', `/api/loans/${l.id}`);
+});

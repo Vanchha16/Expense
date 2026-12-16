@@ -5,11 +5,15 @@ import { ingestAlert, acceptAlert, approvalFields } from './alerts.js';
 import { renderView, parseView, alertByRef } from './telegramMenu.js';
 import { readBankPdf, withFileRef, MAX_PDF_BYTES } from './receipt.js';
 import { parseQuickAdd, quickCategory } from './quickAdd.js';
+import { parseLoanText } from './loanChat.js';
+import { createLoan, addPayment, deleteLoan, deletePayment, listLoans } from './loans.js';
+import { ValidationError } from './model.js';
 import { localNow } from './time.js';
 import { fmt, signed } from './format.js';
 
 const HELP = [
   'Type a payment to add it: "2.5 coffee", "15000 lunch" (riel), "+300 salary" (money in).',
+  'Loans: "lent Sok 20", "borrowed Dara 50", "Sok returned 10", "repaid Dara 20".',
   'Forward your bank alerts, or share a receipt PDF from your bank app, and I will log them.',
   'Anything I cannot read waits in Review in the app.',
   '',
@@ -99,6 +103,7 @@ export class TelegramBot {
     const chatId = String(q.message?.chat?.id ?? '');
     await this.api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
     if (!this.chatIds.includes(chatId) || !q.message) return;
+    if (/^u[lp]:/.test(String(q.data))) return this.undoLoan(chatId, q.message.message_id, String(q.data));
     if (String(q.data).startsWith('u:')) return this.undoQuickAdd(chatId, q.message.message_id, String(q.data).slice(2));
     let data = q.data;
     const act = String(data).match(/^a:(ok|no):([\w-]{1,40})$/);
@@ -165,6 +170,10 @@ export class TelegramBot {
       if (alert) return this.finishAlert(alert, answer, chatId, msg);
     }
 
+    // "lent Sok 20", "Sok returned 10", "borrowed Dara 50", "repaid Dara 20": loans typed by hand.
+    const loan = !msg.forward_origin && !msg.forward_date && parseLoanText(text);
+    if (loan) return this.loanChat(loan, chatId, msg.message_id);
+
     // "2.5 coffee", "15000 lunch", "+300 salary": a payment typed by hand.
     const quick = !msg.forward_origin && !msg.forward_date && parseQuickAdd(text);
     if (quick) return this.quickAdd(quick, chatId, msg.message_id);
@@ -209,6 +218,57 @@ export class TelegramBot {
     return this.send(`✅ Added ${money} · ${cat}${note ? `\n📝 ${note}` : ''}\n🕒 Today ${now.time}`, chatId, {
       reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: `u:${entry.id}` }]] },
     });
+  }
+
+  async loanChat({ kind, person, amount, cur }, chatId, messageId) {
+    if (!Number.isSafeInteger(messageId) || messageId <= 0) return;
+    if (!(await this.repo.claimTelegramMessage(`telegram:loan:${chatId}:${messageId}`))) return;
+    const { date } = localNow(this.tz);
+    const undo = (data) => ({ reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: data }]] } });
+    try {
+      if (kind === 'lend' || kind === 'borrow') {
+        const l = await createLoan(this.repo, { person, dir: kind === 'lend' ? 'lent' : 'borrowed', cur, amount, date, logMoney: true }, date);
+        const line = kind === 'lend' ? `🤝 You lent ${l.person} ${fmt(l.amount, l.cur)}` : `🤝 You borrowed ${fmt(l.amount, l.cur)} from ${l.person}`;
+        return this.send(`${line}\n${kind === 'lend' ? '🔴 Logged as money out' : '🟢 Logged as money in'}`, chatId, undo(`ul:${l.id}`));
+      }
+      // A pay-back: lent loans are paid back to me, borrowed ones by me.
+      const dir = kind === 'theyPaid' ? 'lent' : 'borrowed';
+      const key = person.toLowerCase();
+      const open = (await listLoans(this.repo, date)).filter((l) => !l.settled && l.dir === dir);
+      let who = open.filter((l) => l.person.toLowerCase() === key);
+      if (!who.length) who = open.filter((l) => l.person.toLowerCase().includes(key));
+      const names = [...new Set(who.map((l) => l.person))];
+      if (names.length > 1) return this.send(`More than one name matches "${person}": ${names.join(', ')}. Type the full name.`, chatId);
+      if (!who.length) {
+        return this.send(dir === 'lent' ? `${person} doesn't owe you anything right now.` : `You don't owe ${person} anything right now.`, chatId);
+      }
+      const target = (amount && who.find((l) => l.cur === cur)) || (amount ? null : who[0]);
+      if (!target) return this.send(`${who[0].person} has ${who.map((l) => fmt(l.left, l.cur)).join(' and ')} left. Type the amount in that currency, like ${who[0].cur === 'USD' ? '$5' : '5000៛'}.`, chatId);
+      const before = new Set(target.payments.map((p) => p.id));
+      const paid = amount || target.left;
+      const after = await addPayment(this.repo, target.id, { amount: paid, date, logMoney: true }, date);
+      const payment = after.payments.find((p) => !before.has(p.id));
+      const head = dir === 'lent' ? `✅ ${after.person} paid you back ${fmt(paid, after.cur)}` : `✅ You paid back ${after.person} ${fmt(paid, after.cur)}`;
+      const left = after.settled ? '🎉 All paid back.' : `Left: ${fmt(after.left, after.cur)}`;
+      return this.send(`${head}\n${dir === 'lent' ? '🟢 Logged as money in' : '🔴 Logged as money out'}\n${left}`, chatId, undo(`up:${after.id}:${payment.id}`));
+    } catch (e) {
+      if (e instanceof ValidationError) return this.send(`I couldn't save that: ${e.message}`, chatId);
+      throw e;
+    }
+  }
+
+  async undoLoan(chatId, messageId, data) {
+    const [kind, loanId, paymentId] = data.split(':');
+    let text = '↩️ Already removed.';
+    if (kind === 'ul') {
+      const loan = await this.repo.getLoan(loanId);
+      if (loan && await deleteLoan(this.repo, loanId)) text = `↩️ Removed the ${loan.dir === 'lent' ? 'loan to' : 'loan from'} ${loan.person} (${fmt(loan.amount, loan.cur)})`;
+    } else if (kind === 'up') {
+      const loan = await this.repo.getLoan(loanId);
+      const p = loan?.payments.find((x) => x.id === paymentId);
+      if (p && await deletePayment(this.repo, loanId, paymentId, localNow(this.tz).date)) text = `↩️ Removed the pay-back of ${fmt(p.amount, loan.cur)} (${loan.person})`;
+    }
+    await this.api('editMessageText', { chat_id: chatId, message_id: messageId, text }).catch(() => {});
   }
 
   async undoQuickAdd(chatId, messageId, id) {
