@@ -36,10 +36,10 @@ function keyboard(view) {
   if (back > 0) nav.push(btn('Later month ›', `month:${back - 1}`));
   return {
     inline_keyboard: [
-      [btn('Today', 'today'), btn('This week', 'week'), btn('This month', 'month:0')],
+      [btn('📅 Today', 'today'), btn('🗓 This week', 'week'), btn('📆 This month', 'month:0')],
       nav,
       [btn('⏳ Review', 'review'), btn('🤝 Loans', 'loans')],
-      [view === 'home' ? btn('🔄 Refresh', 'home') : btn('Back to summary', 'home')],
+      [view === 'home' ? btn('🔄 Refresh', 'home') : btn('🏠 Back to summary', 'home')],
     ],
   };
 }
@@ -121,7 +121,7 @@ export async function alertByRef(repo, ref) {
 /** One waiting alert at a time, with buttons to log it, dismiss it or move on. */
 async function reviewView(repo, id, upTo) {
   const btn = (text, data) => ({ text, callback_data: data });
-  const back = [btn('Back to summary', 'v:home')];
+  const back = [btn('🏠 Back to summary', 'v:home')];
   const pending = await repo.listAlerts({ status: 'pending', limit: 50 });
   if (!pending.length) return { text: ['⏳ Review', upTo, '', '✅ Nothing waiting for review.'].join('\n'), reply_markup: { inline_keyboard: [back] } };
   const i = Math.max(0, pending.findIndex((a) => a.id === id));

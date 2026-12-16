@@ -270,10 +270,10 @@ test('daily summary text and Telegram send', async () => {
   await call('POST', '/api/entries', { type: 'out', amount: 12000, cur: 'KHR', cat: 'Food', date: today });
   await call('PUT', '/api/settings', { rate: 4000 });
   const s = await call('GET', '/api/summary');
-  assert.match(s.body.text, /In: {2}\$100\.00/);
+  assert.match(s.body.text, /🟢 In: \$100\.00/);
   assert.match(s.body.text, /Out: .*12,000 ៛/);
-  assert.match(s.body.text, /Top spending: /);
-  assert.match(s.body.text, /All in USD: \+\$/);
+  assert.match(s.body.text, /🏷 Top spending\n   /);
+  assert.match(s.body.text, /💱 All in USD: \+\$/);
   sent = [];
   const r = await call('POST', '/api/summary/send');
   assert.equal(r.status, 200);
@@ -287,7 +287,7 @@ test('scheduler sends the summary once a day after its time', async () => {
   await sch.tick();
   await sch.tick();
   assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /^Money yesterday/);
+  assert.match(sent[0].text, /^📊 Money yesterday/);
 });
 
 test('Telegram: only the allowed chat is served; forwarded alerts are logged', async () => {
@@ -296,7 +296,7 @@ test('Telegram: only the allowed chat is served; forwarded alerts are logged', a
   await bot.handleUpdate(msg(999, '$9.00 paid by X Y (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 42424242'));
   assert.equal(sent.length, 0);
   await bot.handleUpdate(msg(111, '$9.00 paid by X Y (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 42424242', { forward_origin: { date: 1765595000 } }));
-  assert.match(sent[0].text, /^Logged money in: \+\$9\.00/);
+  assert.match(sent[0].text, /^🟢 Logged money in: \+\$9\.00/);
   await bot.handleUpdate(msg(111, '/review'));
   assert.match(sent[1].text, /Review/);
   const open = new TelegramBot({ token: 'fake', chatIds: [], tz: TZ, repo, fetchImpl: fakeFetch });
@@ -317,7 +317,7 @@ test('Telegram menu: one message with buttons, taps edit it in place, a new menu
   assert.match(menu.text, /^💰 Expense · /);
   assert.match(menu.text, /This month/);
   const labels = menu.reply_markup.inline_keyboard.flat().map((b) => b.text);
-  assert.deepEqual(labels, ['Today', 'This week', 'This month', '‹ Earlier month', '⏳ Review', '🤝 Loans', '🔄 Refresh']);
+  assert.deepEqual(labels, ['📅 Today', '🗓 This week', '📆 This month', '‹ Earlier month', '⏳ Review', '🤝 Loans', '🔄 Refresh']);
   const menuId = nextId;
   const deleted = of('deleteMessage').map((c) => c.body.message_id);
   assert.ok(deleted.includes(7), 'the typed /start is removed');
@@ -332,7 +332,7 @@ test('Telegram menu: one message with buttons, taps edit it in place, a new menu
   const edit = of('editMessageText')[0].body;
   assert.equal(edit.message_id, menuId);
   assert.match(edit.text, /^🗓 This week/);
-  assert.ok(edit.reply_markup.inline_keyboard.flat().some((b) => b.text === 'Back to summary'));
+  assert.ok(edit.reply_markup.inline_keyboard.flat().some((b) => b.text === '🏠 Back to summary'));
   await tap('v:month:1');
   const prev = of('editMessageText')[1].body;
   assert.match(prev.text, /^📆 \w+ \d{4}/);
@@ -382,11 +382,11 @@ test('Telegram: a receipt PDF shared from a bank app is read and logged once', a
   const pdf = (id) => ({ update_id: 3, message: { message_id: id, chat: { id: 111 }, date: Math.floor(Date.now() / 1000),
     document: { file_id: 'receipt.pdf', file_name: 'Transaction Detail-000234726348FLYK.pdf', mime_type: 'application/pdf', file_size: 900 } } });
   await bot.handleUpdate(pdf(20));
-  assert.match(sent[0].text, /^Logged money out: −\$1\.00/);
+  assert.match(sent[0].text, /^🔴 Logged money out: −\$1\.00/);
   assert.match(sent[0].text, /LOUM VANCHHA/);
   assert.match(sent[0].text, /2026-12-14 16:35/);
   await bot.handleUpdate(pdf(21));
-  assert.equal(sent[1].text, 'Already logged this one.');
+  assert.equal(sent[1].text, '♻️ Already logged this one.');
   // A missing file, a picture, and a stranger's PDF.
   await bot.handleUpdate({ update_id: 4, message: { message_id: 22, chat: { id: 111 }, date: 1, document: { file_id: 'gone.pdf', mime_type: 'application/pdf', file_size: 10 } } });
   assert.match(sent[2].text, /couldn't open that PDF/);
@@ -528,7 +528,7 @@ test('a midnight report covers the day that just ended, once', async () => {
   assert.equal(reportDay('00:00', '2026-12-14'), '2026-12-13');
   assert.equal(reportDay('21:00', '2026-12-14'), '2026-12-14');
   const text = await buildDailySummary(repo, '2026-12-13', { today: '2026-12-14' });
-  assert.match(text, /^Money yesterday · Sun,? 13 Dec 2026/);
+  assert.match(text, /^📊 Money yesterday · Sun,? 13 Dec 2026/);
 
   await repo.updateSettings({ summaryTime: '00:00', summaryEnabled: true, lastSummaryDate: '' });
   sent = [];
@@ -540,12 +540,12 @@ test('a midnight report covers the day that just ended, once', async () => {
   clock = new Date('2026-12-14T02:00:00Z'); // 09:00 the same morning
   await sch.tick();
   assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /^Money yesterday · Sun,? 13 Dec 2026/);
+  assert.match(sent[0].text, /^📊 Money yesterday · Sun,? 13 Dec 2026/);
   assert.equal((await repo.getSettings()).lastSummaryDate, '2026-12-13');
   clock = new Date('2026-12-14T17:00:30Z'); // next midnight
   await sch.tick();
   assert.equal(sent.length, 2);
-  assert.match(sent[1].text, /^Money yesterday · Mon,? 14 Dec 2026/);
+  assert.match(sent[1].text, /^📊 Money yesterday · Mon,? 14 Dec 2026/);
 });
 
 test('Telegram message for an unreadable alert says what is wrong', async () => {
@@ -847,7 +847,7 @@ test('Telegram ignores plain text that is not a bank alert, but keeps forwarded 
   assert.equal(await repo.countPendingAlerts(), pendingBefore + 1);
   // A typed real alert is still read.
   await say('$4.00 paid by Test Person (*9) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 99887711');
-  assert.match(sent.at(-1).text, /^Logged money in: \+\$4\.00/);
+  assert.match(sent.at(-1).text, /^🟢 Logged money in: \+\$4\.00/);
   for (const a of await repo.listAlerts({ status: 'pending', limit: 50 })) if (a.rawText === 'some odd message') await repo.setAlertStatus(a.id, 'dismissed');
 });
 

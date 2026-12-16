@@ -14,3 +14,11 @@ export function sums(list) {
 
 export const prettyDate = (ymd) => new Date(ymd + 'T00:00:00Z')
   .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+const CAT_EMOJI = {
+  Food: '🍜', Coffee: '☕', Transport: '🛵', 'Phone and internet': '📱', Bills: '🧾', Rent: '🏠', Shopping: '🛍',
+  Health: '💊', Family: '👨‍👩‍👧', Loan: '🤝', Transfer: '🔁', 'Own transfer': '↔️', Other: '📦',
+  Salary: '💼', Freelance: '💻', Sales: '🏪', Gift: '🎁', Refund: '↩️',
+};
+/** A category name with its emoji in front, e.g. "🍜 Food". Unknown categories get a tag. */
+export const catLabel = (cat) => `${CAT_EMOJI[cat] || '🏷'} ${cat}`;
