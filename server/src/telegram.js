@@ -47,7 +47,7 @@ export function commandOf(text) {
 export const DEFAULT_LIMITS = { max: 20, perMs: 60 * 1000 };
 
 export class TelegramBot {
-  constructor({ token, chatIds, tz, repo, fetchImpl = fetch, log = console, limits = null }) {
+  constructor({ token, chatIds, tz, repo, fetchImpl = fetch, log = console, limits = /** @type {{ max: number, perMs: number } | null} */ (null) }) {
     this.limits = limits;
     this.token = token;
     this.chatIds = chatIds;
