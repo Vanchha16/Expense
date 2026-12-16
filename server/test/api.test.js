@@ -561,3 +561,46 @@ test('unreadable alert notice carries a Review button', async () => {
   assert.equal(replyExtra({ status: 'pending' }).reply_markup.inline_keyboard[0][0].callback_data, 'v:review');
   assert.deepEqual(replyExtra({ status: 'logged' }), {});
 });
+
+test('Telegram review: dismiss, log a ready alert, and finish an unreadable one by replying', async () => {
+  // Start clean: nothing else may be waiting.
+  for (const a of await repo.listAlerts({ status: 'pending', limit: 50 })) await repo.setAlertStatus(a.id, 'dismissed');
+  const settings = await repo.getSettings();
+  await repo.updateSettings({ autoLogAlerts: false });
+  try {
+    await call('POST', '/api/alerts', { text: 'ACLEDA' });
+    const ready = await call('POST', '/api/alerts', { text: '$6.50 paid by Cafe Z (*1) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 77001122' });
+    assert.equal(ready.body.status, 'pending');
+    const unreadable = (await repo.listAlerts({ status: 'pending', limit: 50 })).find((a) => a.rawText === 'ACLEDA');
+    calls = []; sent = [];
+    const msgId = 900;
+    const tap = (data) => bot.handleUpdate({ update_id: 3, callback_query: { id: 'r', data, message: { message_id: msgId, chat: { id: 111 } } } });
+    const lastEdit = () => calls.filter((c) => c.method === 'editMessageText').at(-1).body;
+
+    await tap('v:review:' + unreadable.id);
+    assert.match(lastEdit().text, /Reply to this message with the amount/);
+    const labels = lastEdit().reply_markup.inline_keyboard.flat().map((b) => b.text);
+    assert.ok(!labels.includes('✅ Log it') && labels.includes('🗑 Dismiss'));
+
+    // Replying "2.5 coffee" logs it against that alert.
+    const shown = lastEdit().text;
+    await bot.handleUpdate({ update_id: 4, message: { message_id: 901, chat: { id: 111 }, date: 1, text: '2.5 coffee', reply_to_message: { message_id: msgId, text: shown } } });
+    assert.match(lastEdit().text, /^✅ Logged −\$2\.50 · Coffee/);
+    assert.equal((await repo.getAlert(unreadable.id)).status, 'logged');
+
+    // The other one has a suggestion: "Log it" writes the entry.
+    assert.match(lastEdit().text, /Suggested: 🟢 In \+\$6\.50/);
+    const logIt = lastEdit().reply_markup.inline_keyboard.flat().find((b) => b.text === '✅ Log it');
+    await tap(logIt.callback_data);
+    assert.equal((await repo.getAlert(ready.body.alert.id)).status, 'logged');
+    assert.match(lastEdit().text, /Nothing waiting for review/);
+
+    // Dismiss
+    await call('POST', '/api/alerts', { text: 'Wing Bank' });
+    const w = (await repo.listAlerts({ status: 'pending', limit: 50 }))[0];
+    await tap(`a:no:${w.id}`);
+    assert.equal((await repo.getAlert(w.id)).status, 'dismissed');
+  } finally {
+    await repo.updateSettings({ autoLogAlerts: settings.autoLogAlerts });
+  }
+});

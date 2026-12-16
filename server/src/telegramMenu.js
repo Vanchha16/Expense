@@ -4,6 +4,7 @@
 import { fmt, signed, sums } from './format.js';
 import { addDays, monthRange } from './time.js';
 import { listLoans, loanLines } from './loans.js';
+import { approvalFields } from './alerts.js';
 
 const CURS = ['USD', 'KHR'];
 const MAX_BACK = 36; // months reachable with "Earlier month"
@@ -22,6 +23,8 @@ export function parseView(data) {
   const v = String(data || '').replace(/^v:/, '');
   const month = v.match(/^month:(\d{1,2})$/);
   if (month) return `month:${Math.min(Number(month[1]), MAX_BACK)}`;
+  const one = v.match(/^review:([\w-]{1,40})$/);
+  if (one) return v;
   return ['home', 'today', 'week', 'review', 'loans'].includes(v) ? v : 'home';
 }
 
@@ -95,12 +98,46 @@ export async function renderView(repo, view, now) {
     const range = back === 0 ? { from: `${ym}-01`, to: today } : monthRange(target);
     const list = await repo.listEntries(range);
     lines = [`📆 ${ymLabel(target)}`, back === 0 ? upTo : `🗓 ${dayLabel(range.from)} – ${dayLabel(range.to)}`, '', ...moneyLines(list, rate)];
-  } else if (view === 'review') {
-    const n = await repo.countPendingAlerts();
-    lines = ['⏳ Review', upTo, '', n ? `${n} bank ${n === 1 ? 'alert is' : 'alerts are'} waiting. Open the app to finish ${n === 1 ? 'it' : 'them'}.` : '✅ Nothing waiting for review.'];
+  } else if (view.startsWith('review')) {
+    const r = await reviewView(repo, view.slice(7), upTo);
+    return r;
   } else {
     const l = loanLines(await listLoans(repo, today), today, { all: true });
     lines = ['🤝 Loans', upTo, '', ...(l.length ? l.slice(1) : ['✅ No open loans. Nobody owes anybody.'])];
   }
   return { text: lines.join('\n'), reply_markup: keyboard(view) };
+}
+
+const shortId = (id) => String(id).replace(/-/g, '').slice(0, 8);
+/** Find the pending alert a "ref xxxxxxxx" line points to. */
+export async function alertByRef(repo, ref) {
+  const pending = await repo.listAlerts({ status: 'pending', limit: 50 });
+  return pending.find((a) => shortId(a.id) === ref) || null;
+}
+
+/** One waiting alert at a time, with buttons to log it, dismiss it or move on. */
+async function reviewView(repo, id, upTo) {
+  const btn = (text, data) => ({ text, callback_data: data });
+  const back = [btn('Back to summary', 'v:home')];
+  const pending = await repo.listAlerts({ status: 'pending', limit: 50 });
+  if (!pending.length) return { text: ['⏳ Review', upTo, '', '✅ Nothing waiting for review.'].join('\n'), reply_markup: { inline_keyboard: [back] } };
+  const i = Math.max(0, pending.findIndex((a) => a.id === id));
+  const a = pending[i];
+  const p = a.parsed || {};
+  const fields = approvalFields(a);
+  const raw = String(a.rawText || '').trim().slice(0, 300);
+  const lines = [
+    `⏳ Review · ${i + 1} of ${pending.length}`,
+    `🏦 ${p.bank || 'Unknown bank'}${p.date ? ` · ${p.date}${p.time ? ' ' + p.time : ''}` : ''}`,
+    `📝 "${raw}"`,
+    a.reasons.length ? `⚠️ ${a.reasons.join('; ')}` : '',
+  ].filter(Boolean);
+  if (fields) lines.push('', `Suggested: ${fields.type === 'in' ? '🟢 In' : '🔴 Out'} ${signed(fields.type === 'in' ? fields.amount : -fields.amount, fields.cur)} · ${fields.cat || 'Other'}`);
+  else lines.push('', '💬 Reply to this message with the amount, like 2.5 coffee or 15000 lunch.');
+  lines.push('', `ref ${shortId(a.id)}`);
+  const row = [];
+  if (fields) row.push(btn('✅ Log it', `a:ok:${a.id}`));
+  row.push(btn('🗑 Dismiss', `a:no:${a.id}`));
+  const nav = pending.length > 1 ? [btn('‹ Prev', `v:review:${pending[(i - 1 + pending.length) % pending.length].id}`), btn('Next ›', `v:review:${pending[(i + 1) % pending.length].id}`)] : null;
+  return { text: lines.join('\n'), reply_markup: { inline_keyboard: [row, ...(nav ? [nav] : []), back] } };
 }
