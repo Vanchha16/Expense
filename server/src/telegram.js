@@ -151,7 +151,7 @@ export class TelegramBot {
     // Forwarded messages keep their original send time; use it when the alert has no date of its own.
     const origSec = msg.forward_origin?.date || msg.forward_date || msg.date;
     const result = await ingestAlert(this.repo, { text, channel: 'telegram', receivedAt: new Date(origSec * 1000), tz: this.tz });
-    return this.send(replyFor(result), chatId);
+    return this.send(replyFor(result), chatId, replyExtra(result));
   }
 
   async quickAdd({ type, amount, cur, note }, chatId, messageId) {
@@ -217,7 +217,7 @@ export class TelegramBot {
     const full = [msg.caption, withFileRef(text, doc.file_name)].filter(Boolean).join('\n');
     const sentAt = msg.forward_origin?.date || msg.forward_date || msg.date;
     const result = await ingestAlert(this.repo, { text: full, channel: 'telegram', receivedAt: new Date(sentAt * 1000), tz: this.tz });
-    return this.send(replyFor(result), chatId);
+    return this.send(replyFor(result), chatId, replyExtra(result));
   }
 
   async startPolling() {
@@ -249,6 +249,11 @@ export class TelegramBot {
   stop() { this.running = false; this.abort?.abort(); }
 }
 
+/** A pending alert gets a Review button that opens the review list in the same message. */
+export function replyExtra(result) {
+  return result.status === 'pending' ? { reply_markup: { inline_keyboard: [[{ text: '⏳ Review', callback_data: 'v:review' }]] } } : {};
+}
+
 export function replyFor(result) {
   if (result.status === 'logged') {
     const e = result.entry;
@@ -261,7 +266,7 @@ export function replyFor(result) {
     const bank = a.parsed?.bank || a.bank;
     const title = a.reasons.some((r) => /amount/i.test(r)) ? 'Amount not found' : 'Needs a check';
     const raw = String(a.rawText || '').trim().slice(0, 200);
-    return `⚠️ Needs a check: ${title}${bank ? ` · ${bank}` : ''}\n${a.reasons.join('; ')}.${raw ? `\n📝 "${raw}"` : ''}\nOpen the app → Review to finish it.`;
+    return `⚠️ Needs a check: ${title}${bank ? ` · ${bank}` : ''}\n${a.reasons.join('; ')}.${raw ? `\n📝 "${raw}"` : ''}\nTap Review to finish it.`;
   }
   return 'Nothing to log.';
 }
