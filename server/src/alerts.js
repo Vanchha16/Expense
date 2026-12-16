@@ -35,7 +35,7 @@ export function notificationDateForIngest(value) {
   throw new ValidationError('notificationAt must be an ISO 8601 date and time with a time zone.');
 }
 
-function approvalFields(alert) {
+export function approvalFields(alert) {
   const parsed = alert.parsed;
   if (!parsed || (parsed.ok !== true && !String(parsed.dedupeKey || '').startsWith('statement:wing:'))) return null;
   try {

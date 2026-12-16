@@ -1,8 +1,8 @@
 // Minimal Telegram Bot API client: receives alerts (forwarded bank notifications) and sends summaries.
 // Only chats listed in TELEGRAM_CHAT_ID are served; everyone else is ignored.
 
-import { ingestAlert } from './alerts.js';
-import { renderView, parseView } from './telegramMenu.js';
+import { ingestAlert, acceptAlert, approvalFields } from './alerts.js';
+import { renderView, parseView, alertByRef } from './telegramMenu.js';
 import { readBankPdf, withFileRef, MAX_PDF_BYTES } from './receipt.js';
 import { parseQuickAdd, quickCategory } from './quickAdd.js';
 import { localNow } from './time.js';
@@ -100,12 +100,25 @@ export class TelegramBot {
     await this.api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
     if (!this.chatIds.includes(chatId) || !q.message) return;
     if (String(q.data).startsWith('u:')) return this.undoQuickAdd(chatId, q.message.message_id, String(q.data).slice(2));
-    const { text, reply_markup } = await renderView(this.repo, parseView(q.data), localNow(this.tz));
+    let data = q.data;
+    const act = String(data).match(/^a:(ok|no):([\w-]{1,40})$/);
+    if (act) {
+      const alert = await this.repo.getAlert(act[2]);
+      if (alert?.status === 'pending') {
+        if (act[1] === 'no') await this.repo.setAlertStatus(alert.id, 'dismissed');
+        else {
+          const fields = approvalFields(alert);
+          if (fields) await acceptAlert(this.repo, alert.id, fields);
+        }
+      }
+      data = 'v:review';
+    }
+    const { text, reply_markup } = await renderView(this.repo, parseView(data), localNow(this.tz));
     try {
       await this.api('editMessageText', { chat_id: chatId, message_id: q.message.message_id, text, reply_markup, disable_web_page_preview: true });
     } catch (e) {
       if (/not modified/i.test(e.message)) return; // same numbers as before
-      return this.openMenu(chatId, parseView(q.data)); // message can't be edited any more: send a new one
+      return this.openMenu(chatId, parseView(data)); // message can't be edited any more: send a new one
     }
   }
 
@@ -144,6 +157,14 @@ export class TelegramBot {
       return this.openMenu(chatId, COMMAND_VIEWS[cmd] || 'home', { dropKeyboard: cmd === 'start' || legacyTap });
     }
 
+    // A reply to a Review message ("2.5 coffee") finishes that alert.
+    const ref = String(msg.reply_to_message?.text || '').match(/\bref ([0-9a-f]{8})\s*$/);
+    const answer = ref && parseQuickAdd(text);
+    if (answer) {
+      const alert = await alertByRef(this.repo, ref[1]);
+      if (alert) return this.finishAlert(alert, answer, chatId, msg);
+    }
+
     // "2.5 coffee", "15000 lunch", "+300 salary": a payment typed by hand.
     const quick = !msg.forward_origin && !msg.forward_date && parseQuickAdd(text);
     if (quick) return this.quickAdd(quick, chatId, msg.message_id);
@@ -152,6 +173,22 @@ export class TelegramBot {
     const origSec = msg.forward_origin?.date || msg.forward_date || msg.date;
     const result = await ingestAlert(this.repo, { text, channel: 'telegram', receivedAt: new Date(origSec * 1000), tz: this.tz });
     return this.send(replyFor(result), chatId, replyExtra(result));
+  }
+
+  async finishAlert(alert, { type, amount, cur, note }, chatId, msg) {
+    const now = localNow(this.tz);
+    const p = alert.parsed || {};
+    const cat = await quickCategory({ type, note });
+    try {
+      await acceptAlert(this.repo, alert.id, { type, amount, cur, cat, note, date: p.date || now.date, time: p.time || now.time });
+    } catch (e) {
+      return this.send(`I couldn't add that: ${e.message}`, chatId);
+    }
+    await this.api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
+    const { text, reply_markup } = await renderView(this.repo, 'review', now);
+    const target = msg.reply_to_message.message_id;
+    await this.api('editMessageText', { chat_id: chatId, message_id: target, text: `✅ Logged ${signed(type === 'in' ? amount : -amount, cur)} · ${cat}\n\n${text}`, reply_markup, disable_web_page_preview: true })
+      .catch(() => this.send(`✅ Logged ${signed(type === 'in' ? amount : -amount, cur)} · ${cat}`, chatId));
   }
 
   async quickAdd({ type, amount, cur, note }, chatId, messageId) {
