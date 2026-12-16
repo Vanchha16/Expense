@@ -874,3 +874,35 @@ test('a transfer between your own accounts is filed as "Own transfer" and not co
   assert.equal(other.entry.cat, 'Transfer');
   for (const e of (await month()).filter((x) => x.amount === 7.31)) await call('DELETE', `/api/entries/${e.id}`);
 });
+
+test('a phone notification with no amount and no reference is ignored, but an unreadable payment still goes to Review', async () => {
+  const post = (body) => fetch(`${base}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ingest-token': 'sms-token-456' }, body: JSON.stringify(body) }).then((r) => r.json());
+  const pendingBefore = await repo.countPendingAlerts();
+  sent.length = 0;
+  assert.equal((await post({ text: 'ACLEDA', bank: 'ACLEDA' })).status, 'ignored');
+  assert.equal((await post({ text: 'Get 10% cashback this weekend. Open the app to learn more.', bank: 'Wing' })).status, 'ignored');
+  assert.equal(await repo.countPendingAlerts(), pendingBefore);
+  assert.equal(sent.length, 0);
+  // Has an amount but the direction is unclear: a person still has to look at it.
+  const odd = await post({ text: 'ACLEDA mobile\nSomething happened with 12.34 USD', bank: 'ACLEDA' });
+  assert.equal(odd.status, 'pending');
+  await repo.setAlertStatus(odd.alert.id, 'dismissed');
+});
+
+test('a bank that goes quiet for three days gets one Telegram warning', async () => {
+  const { checkQuietBanks } = await import('../src/quietBank.js');
+  const day = 24 * 60 * 60 * 1000, t0 = Date.parse('2026-12-20T09:00:00Z');
+  const ids = [];
+  for (const [i, at] of ['2026-12-10T05:00:00.000Z', '2026-12-12T05:00:00.000Z'].entries()) {
+    const a = await repo.createAlert({ rawText: `quiet test ${i}`, channel: 'sms', status: 'pending', parsed: { bank: 'QuietTestBank' }, dedupeKey: `quiet:${i}` });
+    db.prepare('UPDATE alerts SET received_at = ? WHERE id = ?').run(at, a.id);
+    ids.push(a.id);
+  }
+  const sentTo = [];
+  const bot = { send: async (m) => { sentTo.push(m); } };
+  assert.deepEqual((await checkQuietBanks(repo, bot, { now: t0 - 8 * day })).filter((b) => b === 'QuietTestBank'), [], 'two days is not quiet yet');
+  assert.ok((await checkQuietBanks(repo, bot, { now: t0 })).includes('QuietTestBank'));
+  assert.match(sentTo.find((m) => m.includes('QuietTestBank')), /^🔕 QuietTestBank has sent nothing for 8 days/);
+  assert.ok(!(await checkQuietBanks(repo, bot, { now: t0 + day })).includes('QuietTestBank'), 'warns once per silence');
+  for (const id of ids) db.prepare('DELETE FROM alerts WHERE id = ?').run(id);
+});

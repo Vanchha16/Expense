@@ -113,6 +113,14 @@ export async function listAlertsWithEntries(repo, { status: requestedStatus, lim
   return alerts.filter((a) => !a.entryId || a.entry || a.status !== 'logged');
 }
 
+// A phone notification with no amount and no reference (a promotion, a login notice, a bare bank name) is not a payment.
+export function isNoiseNotification(text, { tz, sourceBank } = {}) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return true;
+  const p = parseBankAlert(raw, { today: localNow(tz).date, sourceBank });
+  return p.amount == null && !p.ref;
+}
+
 /**
  * Takes one alert message from Telegram, an SMS forwarder or the paste box.
  * Returns { status: 'logged' | 'pending' | 'duplicate', entry?, alert?, parsed }.

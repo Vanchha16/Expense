@@ -1,6 +1,7 @@
 import { runDueRecurring } from './recurring.js';
 import { buildDailySummary, reportDay } from './summary.js';
 import { localNow } from './time.js';
+import { checkQuietBanks } from './quietBank.js';
 
 // One tick a minute: add due repeat payments, then send the daily summary once its time has passed.
 export function createScheduler({ repo, bot, tz, log = console, now = () => new Date() }) {
@@ -34,6 +35,13 @@ export function createScheduler({ repo, bot, tz, log = console, now = () => new 
       retryAfter = Date.now() + 15 * 60 * 1000;
       log.error('Daily summary failed:', e.message);
     }
+    try {
+      const s = await repo.getSettings();
+      if (bot?.connected && time >= s.summaryTime && await repo.getNote('quietCheckDate') !== date) {
+        await repo.setNote('quietCheckDate', date);
+        await checkQuietBanks(repo, bot, { now: now().getTime() });
+      }
+    } catch (e) { log.error('Quiet bank check failed:', e.message); }
     state.lastRun = new Date().toISOString();
   }
 
