@@ -269,7 +269,12 @@ textarea.input { min-height: 104px; resize: vertical; font-family: ui-monospace,
   background: transparent; border: 0; border-bottom: 2px solid var(--line); border-radius: 0; box-shadow: none !important;
 }
 .amount:focus { border-bottom-color: var(--brand); background: transparent; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.grid2 > * { min-width: 0; }
+/* iOS Safari gives date and time fields their own width and centred text; keep them inside their column. */
+input[type='date'].input, input[type='time'].input { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left; }
+.input::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.input::-webkit-datetime-edit { padding: 0; }
 .search { position: relative; margin-top: 12px; }
 .search svg { position: absolute; left: 14px; top: 15px; pointer-events: none; }
 .search .input { padding-left: 42px; background: var(--surface); }
@@ -311,11 +316,11 @@ textarea.input { min-height: 104px; resize: vertical; font-family: ui-monospace,
 }
 .seg button[aria-pressed='true'] { color: var(--ink); }
 .seg:not(:has(.seg-thumb)) button[aria-pressed='true'] { background: var(--surface); box-shadow: var(--sh-1); }
-.seg.type[data-value='out'] .seg-thumb { background: var(--out); }
-.seg.type[data-value='in'] .seg-thumb { background: var(--in); }
-.seg.type button[aria-pressed='true'] { color: #fff; }
+.seg.type:is([data-value='out'], [data-value='lent']) .seg-thumb { background: var(--out); }
+.seg.type:is([data-value='in'], [data-value='borrowed']) .seg-thumb { background: var(--in); }
+.seg.type:is([data-value='out'], [data-value='in'], [data-value='lent'], [data-value='borrowed']) button[aria-pressed='true'] { color: #fff; }
 @media (prefers-color-scheme: dark) {
-  .seg.type button[aria-pressed='true'] { color: #0a111e; }
+  .seg.type:is([data-value='out'], [data-value='in'], [data-value='lent'], [data-value='borrowed']) button[aria-pressed='true'] { color: #0a111e; }
   .seg-thumb { background: var(--surface-3); box-shadow: 0 1px 2px #0006; }
   .seg { background: var(--surface-2); }
 }
