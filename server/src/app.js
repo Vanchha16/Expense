@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { ValidationError } from './repo.js';
-import { ingestAlert, acceptAlert, listAlertReview, approveAlerts, listAlertsWithEntries, sourceBankForIngest, notificationDateForIngest } from './alerts.js';
+import { ingestAlert, isNoiseNotification, acceptAlert, listAlertReview, approveAlerts, listAlertsWithEntries, sourceBankForIngest, notificationDateForIngest } from './alerts.js';
 import { cleanRecurring, runDueRecurring } from './recurring.js';
 import { buildDailySummary, reportDay } from './summary.js';
 import { listLoans, createLoan, updateLoan, deleteLoan, addPayment, deletePayment, withStatus } from './loans.js';
@@ -61,6 +61,8 @@ export function createApp({
     const channel = b.channel === 'paste' ? 'paste' : 'sms';
     const sourceBank = sourceBankForIngest(b.bank, text);
     const notificationAt = notificationDateForIngest(b.notificationAt);
+    // Phone notifications with no amount and no reference (offers, security notices) are dropped quietly.
+    if (channel === 'sms' && isNoiseNotification(text, { tz: config.tz, sourceBank })) return res.status(200).json({ status: 'ignored' });
     const r = await ingestAlert(repo, { text, channel, tz: config.tz, sourceBank, notificationAt });
     // Payments that arrive on their own (SMS forwarder) are not seen by anyone, so tell the owner on Telegram.
     // Duplicates stay quiet. A failed message never fails the ingest.

@@ -214,6 +214,25 @@ export function createSqlRepo(driver, db) {
       return true;
     },
     // When Telegram says "slow down" (429), nothing is sent until the time it names has passed.
+    // Newest notification time and count per bank, from alerts that arrived by phone notification or SMS.
+    async bankActivity() {
+      const rows = await q(`SELECT parsed, received_at FROM alerts WHERE channel = 'sms' AND status IN ('logged', 'pending') ORDER BY received_at DESC LIMIT 400`);
+      const out = {};
+      for (const r of rows) {
+        let bank = null;
+        try { bank = (typeof r.parsed === 'string' ? JSON.parse(r.parsed) : r.parsed)?.bank; } catch { /* skip */ }
+        if (!bank) continue;
+        const o = out[bank] ||= { bank, last: r.received_at, count: 0 };
+        o.count++;
+      }
+      return Object.values(out);
+    },
+    async getNote(key) {
+      return (await q('SELECT v FROM settings WHERE k = ?', [key]))[0]?.v ?? null;
+    },
+    async setNote(key, value) {
+      await run('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [key, String(value)]);
+    },
     async getTelegramBlock() {
       const r = (await q('SELECT v FROM settings WHERE k = ?', ['telegramBlockedUntil']))[0];
       return Number(r?.v) || 0;
