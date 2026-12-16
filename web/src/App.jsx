@@ -210,7 +210,7 @@ function Tracker({ account = null }) {
   if (!meta || !month) return <StartupScreen error={metaError} onRetry={refresh} />;
 
   const openEntry = (e) => setSheet({ kind: 'detail', entry: e });
-  const addEntry = () => setSheet({ kind: 'entry', entry: { cur: meta.settings.defaultCur } });
+  const addEntry = (type) => setSheet({ kind: 'entry', entry: { cur: meta.settings.defaultCur, ...(type === 'in' || type === 'out' ? { type } : {}) } });
 
   const saveEntry = async (values) => {
     const old = sheet.entry;
@@ -286,6 +286,7 @@ function Tracker({ account = null }) {
         <nav className="nav" aria-label="Main">
           <div className="nav-in">
             <div className="nav-brand"><span aria-hidden="true"><Wallet size={22} /></span>Expense</div>
+            {TABS.some((t) => t.id === tab) && <span className="nav-thumb" aria-hidden="true" style={{ '--i': TABS.findIndex((t) => t.id === tab) }} />}
             {TABS.map(({ id, label, icon: I }) => (
               <button key={id} type="button" data-tab={id} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
                 <span className="nav-icon"><I size={20} aria-hidden="true" /></span>
@@ -301,7 +302,7 @@ function Tracker({ account = null }) {
             {tab !== 'settings' && <button type="button" className={`icon-btn${account ? ' profile-link' : ''}`} aria-label={account ? 'Settings and profile' : 'Settings'} onClick={() => setTab('settings')}>
               {account ? <ProfileAvatar src={account.profile.src} username={account.username} /> : <Settings size={20} />}
             </button>}
-            {createLabel && <button type="button" className="fab" aria-label={createLabel} onClick={tab === 'loans' ? addLoan : addEntry}>
+            {createLabel && <button type="button" className="fab" aria-label={createLabel} onClick={tab === 'loans' ? addLoan : () => addEntry()}>
               <Plus size={22} aria-hidden="true" /><span>{createLabel}</span>
             </button>}
           </div>
@@ -312,7 +313,7 @@ function Tracker({ account = null }) {
             : <LoadingState label="Loading your balances…" layout="overview" />
             : <HomeScreen meta={meta} monthEntries={monthEntries} version={version} onOpen={openEntry} onAdd={addEntry}
             goReview={() => { setAutoView('alerts'); setTab('auto'); }} goRepeat={() => { setAutoView('repeat'); setTab('auto'); }}
-            goHistory={() => { setMonth(curMonth); setTab('history'); }} goLoans={() => setTab('loans')} />)}
+            goHistory={() => { setMonth(curMonth); setTab('history'); }} goLoans={() => setTab('loans')} onAddLoan={addLoan} />)}
           {tab === 'loans' && <LoansScreen meta={meta} version={version} onOpen={openLoan} onAdd={addLoan} />}
           {tab === 'history' && <HistoryScreen meta={meta} month={month} setMonth={setMonth} entries={selEntries} onOpen={openEntry}
             loading={entriesLoading} error={entriesError} onRetry={refresh} />}

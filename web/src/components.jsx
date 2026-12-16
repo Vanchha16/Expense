@@ -36,9 +36,16 @@ const CAT_ICONS = {
   Shopping: ShoppingBag, Health: HeartPulse, Family: Users, Transfer: ArrowLeftRight, 'Own transfer': ArrowLeftRight, Salary: Briefcase,
   Freelance: Laptop, Sales: Store, Gift, Refund: RotateCcw, Loan: HandCoins,
 };
+// Each category keeps its own colour everywhere, so a row is recognisable before it is read.
+export const CAT_COLORS = {
+  Food: '#e8590c', Coffee: '#a0612d', Transport: '#1c7ed6', 'Phone and internet': '#0c8599', Bills: '#7048e8', Rent: '#4263eb',
+  Shopping: '#d6336c', Health: '#e03131', Family: '#ae3ec9', Transfer: '#3b5bdb', 'Own transfer': '#64748b', Salary: '#2b8a3e',
+  Freelance: '#1098ad', Sales: '#5c940d', Gift: '#c2255c', Refund: '#0ca678', Loan: '#6741d9',
+};
 export function CatIcon({ cat, type, size = 20, big = false }) {
   const I = CAT_ICONS[cat] || (type === 'in' ? ArrowDownLeft : type === 'out' ? ArrowUpRight : Circle);
-  return <span className={`ico ${type} ${big ? 'big' : ''}`} aria-hidden="true"><I size={size} className={type} strokeWidth={2} /></span>;
+  const color = CAT_COLORS[cat];
+  return <span className={`ico ${type} ${big ? 'big' : ''}`} style={color ? { '--cat': color } : undefined} aria-hidden="true"><I size={size} strokeWidth={2.1} /></span>;
 }
 
 export const Amount = ({ e, className = '' }) => (
@@ -46,8 +53,10 @@ export const Amount = ({ e, className = '' }) => (
 );
 
 export function Seg({ value, onChange, options, label, className = '' }) {
+  const index = options.findIndex((o) => o.value === value);
   return (
-    <div className={`seg ${className}`} role="group" aria-label={label}>
+    <div className={`seg ${className}`} role="group" aria-label={label} data-value={value}>
+      {index >= 0 && <span className="seg-thumb" aria-hidden="true" style={{ '--i': index, '--n': options.length }} />}
       {options.map((o) => (
         <button key={o.value} type="button" className={o.cls} aria-pressed={value === o.value} onClick={() => onChange(o.value)}>
           {o.icon}{o.label}{o.count ? <span className="seg-count">{o.count}</span> : null}
@@ -269,7 +278,7 @@ export function CategoryBars({ list, type, rate }) {
                   <span className="bar-name">{cat}</span>
                   <b className="num">{fmt(v, cur)}</b>
                 </div>
-                <div className="track"><div className="fill" style={{ width: `${(v / max) * 100}%` }} /></div>
+                <div className="track"><div className="fill" style={{ width: `${(v / max) * 100}%`, ...(CAT_COLORS[cat] ? { '--bar': CAT_COLORS[cat] } : {}) }} /></div>
                 <div className="bar-sub muted small">{Math.round((v / total) * 100)}% · {n} {n === 1 ? 'payment' : 'payments'}</div>
               </div>
             </div>
