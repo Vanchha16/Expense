@@ -76,7 +76,7 @@ export function createApp({
     if (!bot || config.telegram.mode !== 'webhook' || !sameSecret(req.get('x-telegram-bot-api-secret-token'), config.telegram.webhookSecret)) {
       return res.sendStatus(404);
     }
-    const update = bot.handleUpdate(req.body).catch((e) => console.error('Telegram update failed:', e.message));
+    const update = bot.claimUpdate(req.body).then((fresh) => fresh && bot.handleUpdate(req.body)).catch((e) => console.error('Telegram update failed:', e.message));
     if (waitUntil) waitUntil(update);
     res.sendStatus(200);
   });

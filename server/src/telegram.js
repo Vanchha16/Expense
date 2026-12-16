@@ -42,8 +42,12 @@ export function commandOf(text) {
   return Object.keys(BUTTONS).find((k) => BUTTONS[k] === text) || null;
 }
 
+// Flood protection for the real bot: at most 20 messages a minute to one chat, and a full stop while Telegram says 429.
+export const DEFAULT_LIMITS = { max: 20, perMs: 60 * 1000 };
+
 export class TelegramBot {
-  constructor({ token, chatIds, tz, repo, fetchImpl = fetch, log = console }) {
+  constructor({ token, chatIds, tz, repo, fetchImpl = fetch, log = console, limits = null }) {
+    this.limits = limits;
     this.token = token;
     this.chatIds = chatIds;
     this.tz = tz;
@@ -58,7 +62,24 @@ export class TelegramBot {
   get enabled() { return !!this.token; }
   get connected() { return this.enabled && this.chatIds.length > 0; }
 
+  /** Stops a loop from flooding Telegram: refuses to send while paused, and past the per-chat limit. */
+  async guard(method, body) {
+    if (method !== 'sendMessage' && method !== 'editMessageText') return;
+    const until = await this.repo.getTelegramBlock();
+    if (until > Date.now()) throw Object.assign(new Error(`Telegram ${method} paused: Telegram asked us to slow down`), { status: 429 });
+    if (this.limits && method === 'sendMessage' && !(await this.repo.takeTelegramSendSlot(String(body?.chat_id), this.limits))) {
+      this.log.error(`Telegram ${method} skipped: more than ${this.limits.max} messages a minute to one chat`);
+      throw Object.assign(new Error(`Telegram ${method} skipped: too many messages to one chat`), { status: 429 });
+    }
+  }
+
+  /** False when this webhook update was already handled, so a redelivery cannot repeat its actions. */
+  async claimUpdate(update) {
+    return Number.isSafeInteger(update?.update_id) ? this.repo.claimTelegramMessage(`telegram:update:${update.update_id}`) : true;
+  }
+
   async api(method, body) {
+    await this.guard(method, body);
     const res = await this.fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -69,6 +90,12 @@ export class TelegramBot {
     if (!data.ok) {
       const err = new Error(`Telegram ${method} failed: ${data.description || res.status}`);
       err.status = data.error_code || res.status;
+      if (err.status === 429) {
+        // Obey Telegram's "retry after": stop sending for that long, whatever the cause.
+        const wait = Number(data.parameters?.retry_after) || 30;
+        await this.repo.setTelegramBlock(Date.now() + (wait + 1) * 1000).catch(() => {});
+        this.log.error(`Telegram asked us to slow down: paused sending for ${wait}s`);
+      }
       throw err;
     }
     return data.result;

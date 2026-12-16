@@ -200,6 +200,27 @@ export function createSqlRepo(driver, db) {
         return ask && Date.now() - ask.at < 15 * 60 * 1000 ? ask : null;
       } catch { return null; }
     },
+    // Flood protection. Every message the bot sends takes a slot: at most `max` per chat in a rolling `perMs`.
+    async takeTelegramSendSlot(chatId, { max, perMs }) {
+      const k = `telegramRate:${chatId}`;
+      const r = (await q('SELECT v FROM settings WHERE k = ?', [k]))[0];
+      let w = null;
+      try { w = r && JSON.parse(r.v); } catch { /* start a new window */ }
+      const now = Date.now();
+      if (!w || now - w.start >= perMs) w = { start: now, count: 0 };
+      if (w.count >= max) return false;
+      w.count += 1;
+      await run('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [k, JSON.stringify(w)]);
+      return true;
+    },
+    // When Telegram says "slow down" (429), nothing is sent until the time it names has passed.
+    async getTelegramBlock() {
+      const r = (await q('SELECT v FROM settings WHERE k = ?', ['telegramBlockedUntil']))[0];
+      return Number(r?.v) || 0;
+    },
+    async setTelegramBlock(until) {
+      await run('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', ['telegramBlockedUntil', String(Math.round(until))]);
+    },
     // True the first time a Telegram message is seen, so a retried delivery never repeats its action.
     async claimTelegramMessage(messageKey) {
       return (await run('INSERT INTO telegram_quick_adds (message_key) VALUES (?) ON CONFLICT DO NOTHING', [messageKey])) > 0;

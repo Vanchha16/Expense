@@ -7,7 +7,7 @@ import { BACKUP_LIMIT } from '../../../server/src/backup.js';
 import { postgresDriver } from '../../../server/src/database-driver.js';
 import { createSqlRepo } from '../../../server/src/repo.js';
 import { createScheduler } from '../../../server/src/scheduler.js';
-import { TelegramBot } from '../../../server/src/telegram.js';
+import { TelegramBot, DEFAULT_LIMITS } from '../../../server/src/telegram.js';
 
 const dbUrl = Deno.env.get('SUPABASE_DB_URL');
 const appToken = Deno.env.get('APP_TOKEN') || '';
@@ -27,7 +27,7 @@ const telegram = {
 };
 if (telegram.token && telegram.webhookSecret) telegram.mode = 'webhook';
 const makeBot = (store: ReturnType<typeof createSqlRepo>) => telegram.mode === 'webhook'
-  ? new TelegramBot({ token: telegram.token, chatIds: telegram.chatIds, tz, repo: store })
+  ? new TelegramBot({ token: telegram.token, chatIds: telegram.chatIds, tz, repo: store, limits: DEFAULT_LIMITS })
   : null;
 const ingestToken = Deno.env.get('INGEST_TOKEN') || '';
 const usernameDomain = 'expense-login.example.com';

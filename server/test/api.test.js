@@ -782,3 +782,51 @@ test('Telegram loans: everyday wording only counts when the person has an open l
   assert.match(calls.filter((c) => c.method === 'editMessageText').at(-1).body.text, /I borrowed · who\?/);
   for (const l of await mine()) await call('DELETE', `/api/loans/${l.id}`);
 });
+
+test('flood protection: per-chat limit, Telegram 429 pause, repeated webhook updates and summary sent once', async () => {
+  const log = { error() {}, info() {} };
+  let sentNow = 0, floodReply = false;
+  const fetchFlood = async (url, init = {}) => {
+    const body = JSON.parse(init.body || '{}');
+    if (url.endsWith('/sendMessage')) {
+      if (floodReply) return { json: async () => ({ ok: false, error_code: 429, description: 'Too Many Requests: retry after 5', parameters: { retry_after: 5 } }) };
+      sentNow += 1;
+    }
+    return { json: async () => ({ ok: true, result: { message_id: 1, body } }) };
+  };
+  await repo.setTelegramBlock(0);
+  const guarded = new TelegramBot({ token: 'fake', chatIds: ['777'], tz: TZ, repo, fetchImpl: fetchFlood, log, limits: { max: 3, perMs: 60000 } });
+  for (let i = 0; i < 3; i++) await guarded.send(`msg ${i}`, '777');
+  await assert.rejects(() => guarded.send('one too many', '777'), /too many messages/);
+  assert.equal(sentNow, 3, 'the fourth message never reached Telegram');
+  await guarded.send('other chat is separate', '778');
+  assert.equal(sentNow, 4);
+
+  // Telegram says 429: everything stops until its retry-after has passed.
+  floodReply = true;
+  await assert.rejects(() => guarded.send('hi', '779'), /Too Many Requests/);
+  floodReply = false;
+  const before = sentNow;
+  await assert.rejects(() => guarded.send('still paused', '780'), /paused/);
+  assert.equal(sentNow, before);
+  await repo.setTelegramBlock(0);
+  await guarded.send('after the pause', '781');
+  assert.equal(sentNow, before + 1);
+
+  // The same webhook update delivered twice is handled once.
+  assert.equal(await guarded.claimUpdate({ update_id: 555000111 }), true);
+  assert.equal(await guarded.claimUpdate({ update_id: 555000111 }), false);
+  assert.equal(await guarded.claimUpdate({}), true);
+
+  // A daily summary whose "sent" mark cannot be saved is not repeated every minute: the day is marked first.
+  const order = [];
+  const fakeRepo = {
+    ...repo,
+    getSettings: async () => ({ summaryEnabled: true, summaryTime: '00:00', lastSummaryDate: '2000-01-01', rate: 4000 }),
+    updateSettings: async (p) => { order.push(['save', p.lastSummaryDate]); },
+  };
+  const fakeBot = { connected: true, send: async () => { order.push(['send']); } };
+  await createScheduler({ repo: fakeRepo, bot: fakeBot, tz: TZ, log }).tick();
+  assert.equal(order[0][0], 'save');
+  assert.equal(order[1][0], 'send');
+});

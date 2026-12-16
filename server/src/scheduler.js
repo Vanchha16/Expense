@@ -18,8 +18,14 @@ export function createScheduler({ repo, bot, tz, log = console, now = () => new 
       const s = await repo.getSettings();
       const day = reportDay(s.summaryTime, date);
       if (s.summaryEnabled && bot?.connected && time >= s.summaryTime && s.lastSummaryDate < day && Date.now() >= retryAfter) {
-        await bot.send(await buildDailySummary(repo, day, { today: date }));
+        // Mark the day as sent first: if saving it failed after sending, the summary would repeat every minute.
         await repo.updateSettings({ lastSummaryDate: day });
+        try {
+          await bot.send(await buildDailySummary(repo, day, { today: date }));
+        } catch (e) {
+          await repo.updateSettings({ lastSummaryDate: s.lastSummaryDate }).catch(() => {});
+          throw e;
+        }
         state.lastSummaryError = null;
         log.info(`Daily summary sent for ${day}`);
       }
