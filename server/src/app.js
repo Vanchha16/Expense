@@ -98,7 +98,7 @@ export function createApp({
       today: today(), tz: config.tz, settings, pendingAlerts, categories: CATEGORIES,
       ingest: { tokenSet: !!config.ingestToken },
       telegram: {
-        botSet: !!bot?.enabled, chatSet: !!bot?.connected, mode: config.telegram.mode,
+        botSet: !!bot?.enabled, chatSet: !!bot?.connected, serverChats: bot?.baseChatIds?.length ?? 0, mode: config.telegram.mode,
         error: bot?.lastError || scheduler?.state.lastSummaryError || null,
       },
     });
@@ -195,7 +195,7 @@ export function createApp({
   /* ---------- settings & daily summary ---------- */
   api.get('/settings', wrap(async (req, res) => res.json(await repo.getSettings())));
   api.put('/settings', wrap(async (req, res) => {
-    const { lastSummaryDate, telegramMenus, ...patch } = req.body || {}; // bot bookkeeping is not editable from the app
+    const { lastSummaryDate, telegramMenus, telegramRequests, ...patch } = req.body || {}; // bot bookkeeping is not editable from the app
     res.json(await repo.updateSettings(patch));
   }));
   api.get('/summary', wrap(async (req, res) => {

@@ -467,9 +467,44 @@ function AlertsView({ meta, version, onOpen, onReview, onChanged, toast, saveSet
           </span>
         </div>
         <Switch label="Accept iPhone Shortcut notifications" hint="Off: this server ignores everything the Shortcut sends. Turn it off for a phone you only test with" checked={meta.settings.shortcutEnabled !== false} onChange={(v) => saveSetting({ shortcutEnabled: v })} />
+        {!meta.preview && <TelegramChats meta={meta} saveSetting={saveSetting} />}
         <Switch label="Log readable alerts straight away" hint="Off: every alert waits under Needs a check" checked={meta.settings.autoLogAlerts} onChange={(v) => saveSetting({ autoLogAlerts: v })} />
       </div>
     </>
+  );
+}
+
+// Chats allowed to use the bot besides the one set on the server. Strangers who wrote to the bot show up to be allowed.
+function TelegramChats({ meta, saveSetting }) {
+  const [id, setId] = useState('');
+  const chats = meta.settings.telegramChats || [];
+  const waiting = (meta.settings.telegramRequests || []).filter((r) => !chats.includes(String(r.id)));
+  const valid = /^-?\d{1,20}$/.test(id.trim());
+  const add = (chat) => { saveSetting({ telegramChats: [...new Set([...chats, String(chat).trim()])] }); setId(''); };
+  return (
+    <div style={{ margin: '12px 0' }}>
+      <b>Other Telegram accounts</b>
+      <span className="muted small block">Let another person or phone use the bot. They message the bot once, then you allow them here. {meta.telegram.serverChats ? `Your own chat is set on the server.` : ''}</span>
+      {waiting.map((r) => (
+        <div className="status-line" key={r.id}>
+          <span className="dot warn" />
+          <span className="grow"><b>{r.name || 'Someone'}</b> wants to use the bot<span className="muted small block">Chat id {r.id}</span></span>
+          <button type="button" className="btn sm" onClick={() => add(r.id)}>Allow</button>
+        </div>
+      ))}
+      {chats.map((c) => (
+        <div className="status-line" key={c}>
+          <span className="dot ok" />
+          <span className="grow">Chat id {c}</span>
+          <button type="button" className="btn sm ghost" onClick={() => saveSetting({ telegramChats: chats.filter((x) => x !== c) })}>Remove</button>
+        </div>
+      ))}
+      <div className="row" style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+        <input className="input" inputMode="numeric" value={id} onChange={(e) => setId(e.target.value)} placeholder="Chat id, like 123456789" aria-label="Telegram chat id" />
+        <button type="button" className="btn sm" disabled={!valid} onClick={() => add(id)}>Add</button>
+      </div>
+      {waiting.length > 0 && <button type="button" className="btn sm ghost" style={{ marginTop: 8 }} onClick={() => saveSetting({ clearTelegramRequests: true })}>Ignore these requests</button>}
+    </div>
   );
 }
 

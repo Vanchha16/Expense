@@ -927,3 +927,28 @@ test('turning the Shortcut switch off makes the server ignore Shortcut notificat
   assert.equal(back.status, 'logged');
   await repo.deleteEntry(back.entry.id);
 });
+
+test('a chat added in Settings can use the bot, and a stranger shows up as a request', async () => {
+  const bot2 = new TelegramBot({ token: 't', chatIds: ['111'], tz: TZ, repo, fetchImpl: async (url, o) => {
+    const body = JSON.parse(o.body);
+    if (String(url).endsWith('sendMessage')) sent.push(body);
+    return { ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
+  } });
+  const say = (chat, text, extra = {}) => bot2.handleUpdate({ update_id: Math.random(), message: { message_id: 7, chat: { id: chat, type: 'private', first_name: 'Dara', ...extra }, text } });
+  sent.length = 0;
+  await say(999001, 'hello there');
+  assert.equal(sent.length, 0, 'strangers get no reply');
+  let s = await repo.getSettings();
+  assert.deepEqual(s.telegramRequests.map((r) => [r.id, r.name]), [['999001', 'Dara']]);
+  assert.equal((await call('PUT', '/api/settings', { telegramChats: ['abc'] })).status, 400);
+  const put = await call('PUT', '/api/settings', { telegramChats: ['999001'], telegramRequests: [{ id: '5' }] });
+  assert.deepEqual(put.body.telegramChats, ['999001']);
+  assert.deepEqual(put.body.telegramRequests, [], 'allowing a chat clears its request');
+  await say(999001, '/start');
+  assert.ok(sent.some((m) => String(m.chat_id) === '999001'), 'the allowed chat gets answers');
+  await call('PUT', '/api/settings', { telegramChats: [] });
+  sent.length = 0;
+  await say(999001, '/start');
+  assert.equal(sent.length, 0, 'removed chats are silent again');
+  await call('PUT', '/api/settings', { clearTelegramRequests: true });
+});
