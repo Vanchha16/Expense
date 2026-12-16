@@ -10,7 +10,7 @@ import { fmt, signed, sums, usedCurs, CURS, longDate, monthName, parseYmd, shift
 import { LoansHomeCard } from './loans.jsx';
 import { MorningReport } from './report.jsx';
 import { ProfileCard } from './profile.jsx';
-import { Amount, BankFilter, BankIcon, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, LoadFailure, LoadingState, MonthPicker, Seg, Spinner, Switch, bankKey, useAsync } from './components.jsx';
+import { Amount, BankFilter, BankIcon, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, LoadFailure, LoadingState, MonthPicker, CountUp, Seg, Spinner, Switch, bankKey, useAsync } from './components.jsx';
 
 const shortDate = (s) => parseYmd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const curName = (c) => (c === 'USD' ? 'USD' : 'Riel');
@@ -39,17 +39,17 @@ export function HomeScreen({ meta, monthEntries, version, onOpen, goReview, goHi
           <div className="today-net">
             {curs.map((c) => {
               const net = s[c].in - s[c].out;
-              return <div key={c} className={`num ${net < 0 ? 'out' : net > 0 ? 'in' : ''}`}>{signed(net, c)}</div>;
+              return <div key={c} className={`num ${net < 0 ? 'out' : net > 0 ? 'in' : ''}`}><CountUp value={net} format={(n) => signed(n, c)} /></div>;
             })}
           </div>
           <div className="split">
             <div className="today-in">
               <span className="split-l"><ArrowDownLeft size={14} className="in" aria-hidden="true" />Money in</span>
-              {curs.map((c) => <b key={c} className="num">{fmt(s[c].in, c)}</b>)}
+              {curs.map((c) => <b key={c} className="num"><CountUp value={s[c].in} format={(n) => fmt(n, c)} /></b>)}
             </div>
             <div className="today-out">
               <span className="split-l"><ArrowUpRight size={14} className="out" aria-hidden="true" />Money out</span>
-              {curs.map((c) => <b key={c} className="num">{fmt(s[c].out, c)}</b>)}
+              {curs.map((c) => <b key={c} className="num"><CountUp value={s[c].out} format={(n) => fmt(n, c)} /></b>)}
             </div>
           </div>
         </section>

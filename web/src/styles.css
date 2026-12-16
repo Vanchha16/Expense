@@ -631,7 +631,29 @@ p.banner { cursor: default; }
   .scrim.closing .sheet { animation: sheet-out .16s ease-in both; pointer-events: none; }
   .toast { animation: page-reveal .2s ease-out; }
   .spinner { animation: spin .75s linear infinite; }
-  .skeleton { animation: skeleton-pulse 1.3s ease-in-out infinite alternate; }
+  .skeleton { background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--surface) 70%, transparent) 50%, transparent 70%); background-size: 220% 100%; background-repeat: no-repeat; animation: skeleton-shimmer 1.4s ease-in-out infinite; }
+  .skeleton-row { animation: row-in .32s var(--ease-out) both; }
+  .skeleton-row:nth-child(2) { animation-delay: .06s; }
+  .skeleton-row:nth-child(3) { animation-delay: .12s; }
+  /* Lists and cards slide in one after another instead of all at once. */
+  .page-enter .list > *, .page-enter .review-row, .page-enter .loan-home, .page-enter .card, .page-enter .fact { animation: row-in .34s var(--ease-out) both; }
+  .page-enter .list > :nth-child(2), .page-enter .card:nth-of-type(2) { animation-delay: .04s; }
+  .page-enter .list > :nth-child(3), .page-enter .card:nth-of-type(3) { animation-delay: .08s; }
+  .page-enter .list > :nth-child(4) { animation-delay: .12s; }
+  .page-enter .list > :nth-child(5) { animation-delay: .15s; }
+  .page-enter .list > :nth-child(n+6) { animation-delay: .18s; }
+  .fab { animation: fab-pop .42s var(--ease-out) .12s both; }
+  .banner { animation: row-in .3s var(--ease-out) both; }
+  .toast { animation: toast-in .28s cubic-bezier(.3,1.35,.5,1) both; }
+  .switch input[type='checkbox'] { transition: background-color .22s ease; }
+  .switch input[type='checkbox']::after { transition: transform .26s cubic-bezier(.3,1.4,.5,1), width .12s ease; }
+  .switch input[type='checkbox']:active::after { width: 28px; }
+  .top-progress { position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 80; pointer-events: none; overflow: hidden; }
+  .top-progress i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--brand), var(--sky)); border-radius: 0 3px 3px 0; transform-origin: left; box-shadow: 0 0 8px color-mix(in srgb, var(--brand) 55%, transparent); }
+  .top-progress.running i { animation: progress-run 8s cubic-bezier(.1,.6,.2,1) forwards; }
+  .top-progress.done i { animation: progress-done .38s ease-out forwards; }
+  html { scroll-behavior: smooth; }
+  .num { font-variant-numeric: tabular-nums; }
   .btn, .icon-btn, .fab, .seg button, .chips button, .entry, .banner, .nav button, .nav-icon, .review-row, .loan-home {
     transition: background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .2s var(--ease-out);
   }
@@ -656,6 +678,7 @@ p.banner { cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
   .switch input[type='checkbox'], .switch input[type='checkbox']::after { transition: none; }
+  .top-progress i { animation: none; transform: none; }
   .spinner { border-right-color: currentColor; }
 }
 
@@ -668,5 +691,11 @@ p.banner { cursor: default; }
 @keyframes sheet-out { to { opacity: 0; transform: translateY(16px); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes skeleton-pulse { to { opacity: .57; } }
+@keyframes skeleton-shimmer { from { background-position: 130% 0; } to { background-position: -130% 0; } }
+@keyframes row-in { from { opacity: 0; translate: 0 10px; } }
+@keyframes fab-pop { from { opacity: 0; scale: .6; } }
+@keyframes toast-in { from { opacity: 0; translate: 0 14px; scale: .96; } }
+@keyframes progress-run { from { transform: scaleX(.03); } 20% { transform: scaleX(.45); } to { transform: scaleX(.92); } }
+@keyframes progress-done { from { transform: scaleX(.92); opacity: 1; } 60% { transform: scaleX(1); opacity: 1; } to { transform: scaleX(1); opacity: 0; } }
 @keyframes chart-rise { from { transform: scaleY(.04); } }
 @keyframes bar-grow { from { transform: scaleX(.08); } }

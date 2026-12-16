@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onBusy } from './api.js';
 import {
   ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, X, Utensils, Coffee, Car, Smartphone, Receipt, Home,
   ShoppingBag, HeartPulse, Users, ArrowLeftRight, Briefcase, Laptop, Store, Gift, RotateCcw, Circle, Landmark, Repeat, HandCoins,
@@ -54,6 +55,48 @@ export function Seg({ value, onChange, options, label, className = '' }) {
       ))}
     </div>
   );
+}
+
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** A thin bar at the top of the screen while the app is talking to the server. It waits a moment so quick requests never flash it. */
+export function TopProgress() {
+  const [state, setState] = useState('idle'); // idle | running | done
+  useEffect(() => {
+    let showTimer = null, doneTimer = null, shown = false;
+    const off = onBusy((n) => {
+      if (n > 0) {
+        clearTimeout(doneTimer);
+        if (!shown && showTimer === null) showTimer = setTimeout(() => { shown = true; showTimer = null; setState('running'); }, 160);
+      } else {
+        clearTimeout(showTimer); showTimer = null;
+        if (shown) { shown = false; setState('done'); doneTimer = setTimeout(() => setState('idle'), 380); }
+      }
+    });
+    return () => { off(); clearTimeout(showTimer); clearTimeout(doneTimer); };
+  }, []);
+  return state === 'idle' ? null : <div className={`top-progress ${state}`} aria-hidden="true"><i /></div>;
+}
+
+/** Counts a number up (or down) to its new value instead of jumping. */
+export function CountUp({ value, format }) {
+  const [shown, setShown] = useState(reducedMotion() ? value : 0);
+  const from = useRef(shown);
+  useEffect(() => {
+    if (reducedMotion() || from.current === value) { from.current = value; setShown(value); return undefined; }
+    const start = performance.now(), begin = from.current, span = Math.min(900, 350 + Math.abs(value - begin) * 2);
+    let frame;
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / span);
+      const eased = 1 - (1 - t) ** 3;
+      from.current = begin + (value - begin) * eased;
+      setShown(from.current);
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <>{format(shown === value ? value : shown)}</>;
 }
 
 export function Spinner() {
