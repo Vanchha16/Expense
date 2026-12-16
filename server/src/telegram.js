@@ -485,6 +485,10 @@ export function replyExtra(result) {
 }
 
 export function replyFor(result) {
+  if (result.status === 'logged' && result.ownTransfer) {
+    const t = result.ownTransfer;
+    return `↔️ Moved ${fmt(t.amount, t.cur)} between your own accounts: ${t.from} → ${t.to}\nNot counted as spending or income.`;
+  }
   if (result.status === 'logged') {
     const e = result.entry;
     const who = [e.counterparty, e.bank].filter(Boolean).join(' · ');

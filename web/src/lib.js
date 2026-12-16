@@ -19,7 +19,7 @@ export const CURS = ['USD', 'KHR'];
 
 export function sums(list) {
   const s = { USD: { in: 0, out: 0, n: 0 }, KHR: { in: 0, out: 0, n: 0 } };
-  for (const e of list) { s[e.cur][e.type] += e.amount; s[e.cur].n++; }
+  for (const e of list) { if (e.cat === 'Own transfer') continue; s[e.cur][e.type] += e.amount; s[e.cur].n++; } // own-account moves are not income or spending
   return s;
 }
 export const usedCurs = (s, fallback) => { const c = CURS.filter((k) => s[k].n); return c.length ? c : [fallback]; };

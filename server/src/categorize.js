@@ -2,9 +2,12 @@
 // (so fixing one alert teaches it), then simple keyword rules, then a default.
 
 export const CATEGORIES = {
-  out: ['Food', 'Coffee', 'Transport', 'Phone and internet', 'Bills', 'Rent', 'Shopping', 'Health', 'Family', 'Loan', 'Transfer', 'Other'],
-  in: ['Salary', 'Freelance', 'Sales', 'Gift', 'Refund', 'Loan', 'Transfer', 'Other'],
+  out: ['Food', 'Coffee', 'Transport', 'Phone and internet', 'Bills', 'Rent', 'Shopping', 'Health', 'Family', 'Loan', 'Transfer', 'Own transfer', 'Other'],
+  in: ['Salary', 'Freelance', 'Sales', 'Gift', 'Refund', 'Loan', 'Transfer', 'Own transfer', 'Other'],
 };
+
+/** Money moved between your own accounts: shown in History, but not counted as income or spending. */
+export const OWN_TRANSFER = 'Own transfer';
 
 const RULES = [
   ['out', 'Transport', /\b(grab|pass ?app|tada|taxi|tuk|petrol|fuel|caltex|ptt|tela|sokimex|parking)\b/i],
