@@ -10,6 +10,7 @@ const SETTINGS_DEFAULTS = {
   rate: '0',               // riel per 1 USD; 0 keeps currencies apart
   defaultCur: 'USD',
   autoLogAlerts: '1',      // log parsed alerts straight away (else everything waits for review)
+  shortcutEnabled: '1',    // accept notifications posted by the iPhone Shortcut (off: /api/ingest drops them)
   summaryEnabled: '1',
   summaryTime: '00:00',       // 00:00 sends the report for the day that just ended
   lastSummaryDate: '',
@@ -86,6 +87,7 @@ export function createSqlRepo(driver, db) {
       rate: Number(s.rate) > 0 ? Number(s.rate) : 0,
       defaultCur: s.defaultCur === 'KHR' ? 'KHR' : 'USD',
       autoLogAlerts: s.autoLogAlerts === '1',
+      shortcutEnabled: s.shortcutEnabled !== '0',
       summaryEnabled: s.summaryEnabled === '1',
       summaryTime: isHm(s.summaryTime) ? s.summaryTime : '00:00',
       lastSummaryDate: s.lastSummaryDate,
@@ -101,6 +103,7 @@ export function createSqlRepo(driver, db) {
     }
     if (patch.defaultCur !== undefined) out.defaultCur = patch.defaultCur === 'KHR' ? 'KHR' : 'USD';
     if (patch.autoLogAlerts !== undefined) out.autoLogAlerts = patch.autoLogAlerts ? '1' : '0';
+    if (patch.shortcutEnabled !== undefined) out.shortcutEnabled = patch.shortcutEnabled ? '1' : '0';
     if (patch.summaryEnabled !== undefined) out.summaryEnabled = patch.summaryEnabled ? '1' : '0';
     if (patch.summaryTime !== undefined) {
       if (!isHm(patch.summaryTime)) throw new ValidationError('summaryTime must be HH:MM');

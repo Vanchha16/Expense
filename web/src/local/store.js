@@ -6,7 +6,7 @@ import { isHm } from '@server/time.js';
 import { backupCounts, makeBackup } from '@server/backup.js';
 import { normalizeAlertBank } from '@server/alerts.js';
 
-const SETTINGS_DEFAULTS = { rate: 0, defaultCur: 'USD', autoLogAlerts: true, summaryEnabled: true, summaryTime: '00:00', lastSummaryDate: '' };
+const SETTINGS_DEFAULTS = { rate: 0, defaultCur: 'USD', autoLogAlerts: true, shortcutEnabled: true, summaryEnabled: true, summaryTime: '00:00', lastSummaryDate: '' };
 const LS_KEY = 'mt.preview.v1';
 const now = () => new Date().toISOString();
 const uuid = () => globalThis.crypto.randomUUID();
@@ -207,6 +207,7 @@ export function createStore() {
       if (patch.rate !== undefined) { const r = Number(String(patch.rate).replace(/[,\s]/g, '')); s.rate = Number.isFinite(r) && r > 0 && r < 1e6 ? r : 0; }
       if (patch.defaultCur !== undefined) s.defaultCur = patch.defaultCur === 'KHR' ? 'KHR' : 'USD';
       if (patch.autoLogAlerts !== undefined) s.autoLogAlerts = !!patch.autoLogAlerts;
+      if (patch.shortcutEnabled !== undefined) s.shortcutEnabled = !!patch.shortcutEnabled;
       if (patch.summaryEnabled !== undefined) s.summaryEnabled = !!patch.summaryEnabled;
       if (patch.summaryTime !== undefined) { if (!isHm(patch.summaryTime)) throw new ValidationError('summaryTime must be HH:MM'); s.summaryTime = patch.summaryTime; }
       if (patch.lastSummaryDate !== undefined) s.lastSummaryDate = String(patch.lastSummaryDate);
