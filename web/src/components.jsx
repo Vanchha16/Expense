@@ -32,7 +32,7 @@ export function BankFilter({ value, onChange, disabled = false }) {
 
 const CAT_ICONS = {
   Food: Utensils, Coffee, Transport: Car, 'Phone and internet': Smartphone, Bills: Receipt, Rent: Home,
-  Shopping: ShoppingBag, Health: HeartPulse, Family: Users, Transfer: ArrowLeftRight, Salary: Briefcase,
+  Shopping: ShoppingBag, Health: HeartPulse, Family: Users, Transfer: ArrowLeftRight, 'Own transfer': ArrowLeftRight, Salary: Briefcase,
   Freelance: Laptop, Sales: Store, Gift, Refund: RotateCcw, Loan: HandCoins,
 };
 export function CatIcon({ cat, type, size = 20, big = false }) {
@@ -202,7 +202,7 @@ export function DayList({ list, today, onOpen }) {
 export function CategoryBars({ list, type, rate }) {
   const groups = {};
   for (const e of list) {
-    if (e.type !== type) continue;
+    if (e.type !== type || e.cat === 'Own transfer') continue;
     const k = rate ? 'USD' : e.cur;
     const v = rate && e.cur === 'KHR' ? e.amount / rate : e.amount;
     const g = ((groups[k] ??= {})[e.cat] ??= { v: 0, n: 0 });

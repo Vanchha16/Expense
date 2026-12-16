@@ -4,9 +4,11 @@ export const fmt = (n, cur) => cur === 'KHR'
 
 export const signed = (n, cur) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), cur);
 
+export const isOwnTransfer = (e) => e.cat === 'Own transfer';
+
 export function sums(list) {
   const s = { USD: { in: 0, out: 0 }, KHR: { in: 0, out: 0 } };
-  for (const e of list) s[e.cur][e.type] += e.amount;
+  for (const e of list) if (!isOwnTransfer(e)) s[e.cur][e.type] += e.amount;
   return s;
 }
 

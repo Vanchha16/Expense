@@ -850,3 +850,27 @@ test('Telegram ignores plain text that is not a bank alert, but keeps forwarded 
   assert.match(sent.at(-1).text, /^Logged money in: \+\$4\.00/);
   for (const a of await repo.listAlerts({ status: 'pending', limit: 50 })) if (a.rawText === 'some odd message') await repo.setAlertStatus(a.id, 'dismissed');
 });
+
+test('a transfer between your own accounts is filed as "Own transfer" and not counted', async () => {
+  const post = (body) => fetch(`${base}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ingest-token': 'sms-token-456' }, body: JSON.stringify(body) }).then((r) => r.json());
+  const month = async () => (await call('GET', '/api/entries?month=2026-12')).body;
+  const { sums } = await import('../src/format.js');
+  const before = sums(await month());
+  sent.length = 0;
+  // Out of Wing, then into ACLEDA a few seconds later, with the name written in the other order.
+  const out = await post({ text: 'Wing Bank\nTransferred to LOUM TESTER\nAmount: - $7.31\nFrom Account: 1', bank: 'Wing', notificationAt: '2026-12-16T08:43:00+00:00' });
+  assert.equal(out.status, 'logged');
+  assert.equal(out.entry.cat, 'Transfer');
+  const inn = await post({ text: 'KHQR Payment ACLEDA mobile\nReceived  7.31 USD from TESTER LOUM,Wing Bank (Cambodia) Plc by KHQR,on 16-Dec-2026 03:44PM,  (Hash. 77aa77aa).', bank: 'ACLEDA' });
+  assert.equal(inn.status, 'logged');
+  assert.equal(inn.entry.cat, 'Own transfer');
+  assert.match(sent.at(-1).text, /^↔️ Moved \$7\.31 between your own accounts: Wing → ACLEDA/);
+  const rows = (await month()).filter((e) => e.amount === 7.31);
+  assert.deepEqual(rows.map((e) => e.cat), ['Own transfer', 'Own transfer']);
+  assert.deepEqual(sums(await month()), before, 'neither half is counted');
+
+  // A different person, the same bank, or a far-apart time is not a match.
+  const other = await post({ text: 'KHQR Payment ACLEDA mobile\nReceived  7.31 USD from SOMEONE ELSE,ABA Bank by KHQR,on 16-Dec-2026 03:45PM,  (Hash. 88bb88bb).', bank: 'ACLEDA' });
+  assert.equal(other.entry.cat, 'Transfer');
+  for (const e of (await month()).filter((x) => x.amount === 7.31)) await call('DELETE', `/api/entries/${e.id}`);
+});

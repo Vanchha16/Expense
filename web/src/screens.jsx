@@ -171,8 +171,8 @@ export function StatsScreen({ meta, month, setMonth, entries, loading, error, on
     return v;
   }, [entries, rate, cc]);
   const toUsd = (e) => (e.cur === 'KHR' ? (rate ? e.amount / rate : 0) : e.amount);
-  const biggest = [...entries].filter((e) => e.type === 'out').sort((a, b) => (rate ? toUsd(b) - toUsd(a) : (b.cur === a.cur ? b.amount - a.amount : a.cur === 'USD' ? -1 : 1)))[0];
-  const spendDays = new Set(entries.filter((e) => e.type === 'out').map((e) => e.date)).size;
+  const biggest = [...entries].filter((e) => e.type === 'out' && e.cat !== 'Own transfer').sort((a, b) => (rate ? toUsd(b) - toUsd(a) : (b.cur === a.cur ? b.amount - a.amount : a.cur === 'USD' ? -1 : 1)))[0];
+  const spendDays = new Set(entries.filter((e) => e.type === 'out' && e.cat !== 'Own transfer').map((e) => e.date)).size;
 
   // Compare spending with the same number of days last month when looking at the current month.
   const compare = useMemo(() => {

@@ -1,4 +1,4 @@
-import { fmt, signed, sums, prettyDate } from './format.js';
+import { fmt, signed, sums, prettyDate, isOwnTransfer } from './format.js';
 import { listLoans, loanLines } from './loans.js';
 import { addDays } from './time.js';
 
@@ -15,7 +15,7 @@ export async function buildDailySummary(repo, date, { today = date } = {}) {
     repo.getSettings(),
     repo.countPendingAlerts(),
   ]);
-  const day = entries.filter((e) => e.date === date);
+  const day = entries.filter((e) => e.date === date && !isOwnTransfer(e));
   const s = sums(day);
   const word = date === today ? 'today' : date === addDays(today, -1) ? 'yesterday' : 'on';
   const lines = [`Money ${word} · ${prettyDate(date)}`];

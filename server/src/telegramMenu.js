@@ -1,7 +1,7 @@
 // The Telegram menu: one message with buttons under it. Tapping a button rewrites that same message,
 // so the chat does not fill up with replies.
 
-import { fmt, signed, sums } from './format.js';
+import { fmt, signed, sums, isOwnTransfer } from './format.js';
 import { addDays, monthRange } from './time.js';
 import { listLoans, loanLines } from './loans.js';
 import { approvalFields } from './alerts.js';
@@ -44,7 +44,8 @@ function keyboard(view) {
   };
 }
 
-function moneyLines(list, rate) {
+function moneyLines(all, rate) {
+  const list = all.filter((e) => !isOwnTransfer(e));
   const s = sums(list);
   const used = CURS.filter((c) => s[c].in || s[c].out);
   if (!used.length) return ['Nothing recorded.'];
@@ -77,7 +78,7 @@ export async function renderView(repo, view, now) {
     const [month, pending, loans] = await Promise.all([
       repo.listEntries({ from: `${ym}-01`, to: today }), repo.countPendingAlerts(), listLoans(repo, today),
     ]);
-    const day = month.filter((e) => e.date === today);
+    const day = month.filter((e) => e.date === today && !isOwnTransfer(e));
     const d = sums(day);
     const open = loans.filter((l) => !l.settled).length;
     const dayUsed = CURS.filter((c) => d[c].in || d[c].out);
