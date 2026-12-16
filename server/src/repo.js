@@ -187,6 +187,19 @@ export function createSqlRepo(driver, db) {
       if (changed === 0) return null;
       return this.getEntry(id);
     },
+    // What the bot last asked the user to type in a chat (a loan name or amount); forgotten after 15 minutes.
+    async setTelegramAsk(chatId, ask) {
+      const k = `telegramAsk:${chatId}`;
+      if (!ask) return void (await run('DELETE FROM settings WHERE k = ?', [k]));
+      await run('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [k, JSON.stringify({ ...ask, at: Date.now() })]);
+    },
+    async getTelegramAsk(chatId) {
+      const r = (await q('SELECT v FROM settings WHERE k = ?', [`telegramAsk:${chatId}`]))[0];
+      try {
+        const ask = r && JSON.parse(r.v);
+        return ask && Date.now() - ask.at < 15 * 60 * 1000 ? ask : null;
+      } catch { return null; }
+    },
     // True the first time a Telegram message is seen, so a retried delivery never repeats its action.
     async claimTelegramMessage(messageKey) {
       return (await run('INSERT INTO telegram_quick_adds (message_key) VALUES (?) ON CONFLICT DO NOTHING', [messageKey])) > 0;
