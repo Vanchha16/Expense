@@ -10,14 +10,13 @@ import { listLoans, createLoan, updateLoan, deleteLoan, addPayment, deletePaymen
 import { CATEGORIES } from './categorize.js';
 import { localNow, isYmd, monthRange } from './time.js';
 import { BACKUP_LIMIT, readBackup } from './backup.js';
-import { createMeetings } from './meetings/routes.js';
 import { replyFor } from './telegram.js';
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 export const sameSecret = (a, b) => !!a && !!b && crypto.timingSafeEqual(sha(a), sha(b));
 
 export function createApp({
-  repo, config, scheduler = null, webDist = null, meetingDeps = {},
+  repo, config, scheduler = null, webDist = null,
   bot = /** @type {import('./telegram.js').TelegramBot | null} */ (null),
   waitUntil = /** @type {((task: Promise<unknown>) => void) | null} */ (null),
 }) {
@@ -92,7 +91,7 @@ export function createApp({
   api.get('/meta', wrap(async (req, res) => {
     const [settings, pendingAlerts] = await Promise.all([repo.getSettings(), repo.countPendingAlerts()]);
     res.json({
-      today: today(), tz: config.tz, settings, pendingAlerts, categories: CATEGORIES, meetingsAvailable: !!repo.db,
+      today: today(), tz: config.tz, settings, pendingAlerts, categories: CATEGORIES,
       ingest: { tokenSet: !!config.ingestToken },
       telegram: {
         botSet: !!bot?.enabled, chatSet: !!bot?.connected, mode: config.telegram.mode,
@@ -205,13 +204,6 @@ export function createApp({
     await bot.send(text);
     res.json({ sent: true, text });
   }));
-
-  /* ---------- meeting transcriber (Khmer + English) ---------- */
-  if (repo.db) {
-    const meetings = createMeetings({ db: repo.db, config, ...meetingDeps });
-    api.use(meetings.router);
-    app.locals.meetings = meetings;
-  }
 
   app.use('/api', api);
 

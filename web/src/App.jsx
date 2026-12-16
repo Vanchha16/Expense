@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, HandCoins, Home, KeyRound, List, Mic, Plus, Settings, Wallet, Zap } from 'lucide-react';
+import { BarChart3, HandCoins, Home, KeyRound, List, Plus, Settings, Wallet, Zap } from 'lucide-react';
 import { api, getCode, setCode, setAccountToken, ApiError, PREVIEW } from './api.js';
 import { AccountLogin } from './account.jsx';
 import { fmt, longDate } from './lib.js';
@@ -8,7 +8,6 @@ import { LoadFailure, LoadingState, Sheet, Toast } from './components.jsx';
 import { EntryForm, RepeatForm } from './forms.jsx';
 import { HomeScreen, HistoryScreen, StatsScreen, AutoScreen, SettingsScreen } from './screens.jsx';
 import { LoansScreen, LoanForm, LoanDetail } from './loans.jsx';
-import { MeetingsScreen } from './meetings.jsx';
 import { ProfileAvatar, useProfilePhoto } from './profile.jsx';
 
 const TABS = [
@@ -19,8 +18,7 @@ const TABS = [
   { id: 'auto', label: 'Automations', icon: Zap, title: 'Automations' },
 ];
 // Settings opens from the gear button in the header, not the bottom bar.
-// Meetings (Khmer and English transcriber) opens from the mic button; it needs the server, so not in the preview build.
-const PAGES = [...TABS, { id: 'meetings', title: 'Meetings' }, { id: 'settings', title: 'Settings' }];
+const PAGES = [...TABS, { id: 'settings', title: 'Settings' }];
 
 // What the reader found in an alert, with gaps marked.
 function ReadOut({ p }) {
@@ -153,9 +151,6 @@ function Tracker({ account = null }) {
       if (!active) return;
       setMeta(m); setNeedLogin(false);
       setMonth((cur) => cur || m.today.slice(0, 7));
-      if (PREVIEW || m.meetingsAvailable === false) {
-        setTab((current) => current === 'meetings' ? 'home' : current);
-      }
     }).catch((e) => {
       if (!active) return;
       if (e instanceof ApiError && e.status === 401) {
@@ -283,7 +278,6 @@ function Tracker({ account = null }) {
   };
 
   const T = PAGES.find((t) => t.id === tab);
-  const showMeetings = !PREVIEW && meta.meetingsAvailable !== false;
   const entriesLoading = tab === 'home' ? !byMonth[curMonth] : ['history', 'stats'].includes(tab) && !byMonth[month];
   const createLabel = tab === 'loans' ? 'Add a loan' : tab === 'home' || tab === 'history' ? 'Add a payment' : '';
   return (
@@ -304,7 +298,6 @@ function Tracker({ account = null }) {
         <header className="top">
           <div>{tab === 'home' && <p className="sub">{longDate(meta.today)}</p>}<h1 id="page-title">{T.title}</h1></div>
           <div className="top-btns">
-            {showMeetings && tab !== 'meetings' && <button type="button" className="icon-btn" aria-label="Meetings" onClick={() => setTab('meetings')}><Mic size={20} /></button>}
             {tab !== 'settings' && <button type="button" className={`icon-btn${account ? ' profile-link' : ''}`} aria-label={account ? 'Settings and profile' : 'Settings'} onClick={() => setTab('settings')}>
               {account ? <ProfileAvatar src={account.profile.src} username={account.username} /> : <Settings size={20} />}
             </button>}
@@ -327,7 +320,6 @@ function Tracker({ account = null }) {
             loading={entriesLoading} error={entriesError} onRetry={refresh} />}
           {tab === 'auto' && <AutoScreen meta={meta} version={version} view={autoView} setView={setAutoView} onOpen={openEntry} onChanged={refresh} toast={showToast}
             onReview={(a) => setSheet({ kind: 'alert', alert: a })} onEditRepeat={(r) => setSheet({ kind: 'repeat', item: r })} />}
-          {tab === 'meetings' && showMeetings && <MeetingsScreen toast={showToast} />}
           {tab === 'settings' && <SettingsScreen meta={meta} month={month} onChanged={refresh} toast={showToast} account={account}
             signOut={async () => {
               if (account) {
