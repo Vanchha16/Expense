@@ -322,7 +322,7 @@ test('Telegram menu: one message with buttons, taps edit it in place, a new menu
   const deleted = of('deleteMessage').map((c) => c.body.message_id);
   assert.ok(deleted.includes(7), 'the typed /start is removed');
   assert.ok(deleted.includes(menuId - 1), 'the keyboard-clearing message is removed');
-  assert.equal((await repo.getSettings()).telegramMenu, `111:${menuId}`);
+  assert.deepEqual((await repo.getSettings()).telegramMenus, { 111: menuId });
 
   // Tapping a button edits the same message; nothing new is sent.
   calls = []; sent = [];
@@ -359,7 +359,7 @@ test('Telegram menu: one message with buttons, taps edit it in place, a new menu
   await bot.handleUpdate(msg(111, '/today', 8));
   assert.match(sent[0].text, /^📅 Today/);
   assert.deepEqual(of('deleteMessage').map((c) => c.body.message_id).sort(), [8, menuId].sort());
-  assert.equal((await repo.getSettings()).telegramMenu, `111:${nextId}`);
+  assert.deepEqual((await repo.getSettings()).telegramMenus, { 111: nextId });
 
   // A tap on the old reply keyboard still works and removes that keyboard.
   sent = [];
@@ -444,6 +444,33 @@ test('Telegram Quick Add writes each message once, including after Undo', async 
   await bot.handleUpdate({ update_id: 91, message: { ...update.message, message_id: 91 } });
   assert.equal((await quickEntries()).length, 1);
   assert.equal(sent.length, 2);
+});
+
+test('Telegram menu: each chat keeps its own menu message (two chats do not delete each other\'s)', async () => {
+  const two = new TelegramBot({ token: 'fake', chatIds: ['111', '222'], tz: TZ, repo, fetchImpl: fakeFetch, log: { error() {}, info() {} } });
+  const msg = (chatId, text, id) => ({ update_id: 9, message: { message_id: id, chat: { id: chatId }, date: Math.floor(Date.now() / 1000), text } });
+  const deleted = () => calls.filter((c) => c.method === 'deleteMessage').map((c) => `${c.body.chat_id}:${c.body.message_id}`);
+  const before = (await repo.getSettings()).telegramMenus[111];
+
+  calls = [];
+  await two.handleUpdate(msg(222, '/menu', 500));
+  const second = (await repo.getSettings()).telegramMenus;
+  assert.ok(second[222], 'the second chat gets its own menu');
+  assert.equal(second[111], before, 'the first chat\'s menu is untouched');
+  assert.ok(!deleted().includes(`222:${before}`) && !deleted().includes(`111:${before}`), 'nobody\'s menu was deleted');
+
+  calls = [];
+  await two.handleUpdate(msg(111, '/menu', 501));
+  const third = (await repo.getSettings()).telegramMenus;
+  assert.ok(deleted().includes(`111:${before}`), 'chat 111 replaces its own old menu');
+  assert.equal(third[222], second[222], 'chat 222 keeps its menu');
+  assert.notEqual(third[111], before);
+
+  // The old single-value format is still understood, and the app cannot overwrite the bot's records.
+  await repo.updateSettings({ telegramMenus: { 333: 42, bad: 1, 444: -5 } });
+  assert.deepEqual(Object.keys((await repo.getSettings()).telegramMenus).sort(), ['111', '222', '333']);
+  assert.equal((await call('PUT', '/api/settings', { telegramMenus: { 111: 1 } })).status, 200);
+  assert.equal((await repo.getSettings()).telegramMenus[111], third[111]);
 });
 
 test('loans: lend, partial and full payback, money logged, delete cleans up', async () => {

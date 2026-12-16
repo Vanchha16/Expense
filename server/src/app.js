@@ -192,7 +192,7 @@ export function createApp({
   /* ---------- settings & daily summary ---------- */
   api.get('/settings', wrap(async (req, res) => res.json(await repo.getSettings())));
   api.put('/settings', wrap(async (req, res) => {
-    const { lastSummaryDate, ...patch } = req.body || {};
+    const { lastSummaryDate, telegramMenus, ...patch } = req.body || {}; // bot bookkeeping is not editable from the app
     res.json(await repo.updateSettings(patch));
   }));
   api.get('/summary', wrap(async (req, res) => {
