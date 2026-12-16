@@ -648,3 +648,56 @@ test('Telegram loans: lend, they return, borrow, I repay, undo, and retries do n
 
   for (const l of await loans()) await call('DELETE', `/api/loans/${l.id}`);
 });
+
+test('Telegram loan buttons: pick a name, an amount, pay in full or half, and answer prompts by replying', async () => {
+  sent = []; calls = [];
+  let id = 800;
+  const msgId = 950;
+  const edits = () => calls.filter((c) => c.method === 'editMessageText');
+  const last = () => edits().at(-1).body;
+  const flat = (b) => b.reply_markup.inline_keyboard.flat();
+  const tap = (data) => bot.handleUpdate({ update_id: id, callback_query: { id: `cb${id++}`, data, message: { message_id: msgId, chat: { id: 111 } } } });
+  const loans = async () => (await call('GET', '/api/loans')).body.filter((l) => l.person.startsWith('Btn'));
+  const cleanup = async () => { for (const l of await loans()) await call('DELETE', `/api/loans/${l.id}`); };
+  await cleanup();
+
+  // Typed name + amount through the prompt (first loan, so no name buttons yet).
+  await tap('v:loans');
+  assert.deepEqual(flat(last()).slice(0, 2).map((b) => b.text), ['➕ I lent', '➕ I borrowed']);
+  await tap('l:new:L');
+  assert.match(last().text, /I lent · who\?/);
+  assert.match(last().text, /ref new:L$/);
+  await bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text: 'Btnsok 20', reply_to_message: { message_id: msgId, text: last().text } } });
+  assert.match(last().text, /^🤝 You lent Btnsok \$20\.00/);
+  let [loan] = await loans();
+  assert.equal([loan.dir, loan.amount].join(), 'lent,20');
+
+  // Next time the name is a button, then an amount button.
+  await tap('l:new:L');
+  const nameBtn = flat(last()).find((b) => b.text === 'Btnsok');
+  assert.ok(nameBtn);
+  await tap(nameBtn.callback_data);
+  assert.match(last().text, /I lent Btnsok · how much\?/);
+  const ten = flat(last()).find((b) => b.text === '$10.00');
+  await tap(ten.callback_data);
+  assert.match(last().text, /^🤝 You lent Btnsok \$10\.00/);
+  assert.equal((await loans()).length, 2);
+  const again = (await loans()).length;
+  await bot.handleUpdate({ update_id: id - 1, callback_query: { id: `cb${id - 1}`, data: ten.callback_data, message: { message_id: msgId, chat: { id: 111 } } } }); // retried tap
+  assert.equal((await loans()).length, again);
+
+  // Pay-back buttons: half, then in full; and an amount typed as a reply.
+  const first = (await loans()).find((l) => l.amount === 20);
+  await tap(`l:pay:${first.id}`);
+  assert.match(last().text, /Btnsok owes you \$20\.00/);
+  await tap(`l:half:${first.id}`);
+  assert.match(last().text, /^✅ Btnsok paid you back \$10\.00[\s\S]*Left: \$10\.00/);
+  await tap(`l:pay:${first.id}`);
+  await bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text: '$4', reply_to_message: { message_id: msgId, text: last().text } } });
+  assert.match(last().text, /paid you back \$4\.00[\s\S]*Left: \$6\.00/);
+  await tap(`l:full:${first.id}`);
+  assert.match(last().text, /All paid back/);
+  await tap(`l:pay:${first.id}`);
+  assert.match(last().text, /already paid back/);
+  await cleanup();
+});

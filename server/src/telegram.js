@@ -5,7 +5,8 @@ import { ingestAlert, acceptAlert, approvalFields } from './alerts.js';
 import { renderView, parseView, alertByRef } from './telegramMenu.js';
 import { readBankPdf, withFileRef, MAX_PDF_BYTES } from './receipt.js';
 import { parseQuickAdd, quickCategory } from './quickAdd.js';
-import { parseLoanText } from './loanChat.js';
+import { parseLoanText, parseAmountOnly, parseNameAmount } from './loanChat.js';
+import { renderLoanScreen, AMOUNTS, DIR } from './telegramLoans.js';
 import { createLoan, addPayment, deleteLoan, deletePayment, listLoans } from './loans.js';
 import { ValidationError } from './model.js';
 import { localNow } from './time.js';
@@ -13,7 +14,7 @@ import { fmt, signed } from './format.js';
 
 const HELP = [
   'Type a payment to add it: "2.5 coffee", "15000 lunch" (riel), "+300 salary" (money in).',
-  'Loans: "lent Sok 20", "borrowed Dara 50", "Sok returned 10", "repaid Dara 20".',
+  'Loans: tap 🤝 Loans, then ➕ I lent, ➕ I borrowed, or a name to record a pay-back. Typing works too: "lent Sok 20", "borrowed Dara 50", "Sok returned 10", "repaid Dara 20".',
   'Forward your bank alerts, or share a receipt PDF from your bank app, and I will log them.',
   'Anything I cannot read waits in Review in the app.',
   '',
@@ -103,6 +104,7 @@ export class TelegramBot {
     const chatId = String(q.message?.chat?.id ?? '');
     await this.api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
     if (!this.chatIds.includes(chatId) || !q.message) return;
+    if (String(q.data).startsWith('l:')) return this.loanButton(q, chatId);
     if (/^u[lp]:/.test(String(q.data))) return this.undoLoan(chatId, q.message.message_id, String(q.data));
     if (String(q.data).startsWith('u:')) return this.undoQuickAdd(chatId, q.message.message_id, String(q.data).slice(2));
     let data = q.data;
@@ -170,6 +172,10 @@ export class TelegramBot {
       if (alert) return this.finishAlert(alert, answer, chatId, msg);
     }
 
+    // A reply to a loan screen ("Sok 20", "12.5") answers its question.
+    const loanRef = String(msg.reply_to_message?.text || '').match(/\bref ((?:new:[LB](?::[\w-]{36})?)|(?:pay:[\w-]{36}))\s*$/);
+    if (loanRef && await this.loanReply(loanRef[1], text, chatId, msg)) return;
+
     // "lent Sok 20", "Sok returned 10", "borrowed Dara 50", "repaid Dara 20": loans typed by hand.
     const loan = !msg.forward_origin && !msg.forward_date && parseLoanText(text);
     if (loan) return this.loanChat(loan, chatId, msg.message_id);
@@ -220,41 +226,96 @@ export class TelegramBot {
     });
   }
 
-  async loanChat({ kind, person, amount, cur }, chatId, messageId) {
-    if (!Number.isSafeInteger(messageId) || messageId <= 0) return;
-    if (!(await this.repo.claimTelegramMessage(`telegram:loan:${chatId}:${messageId}`))) return;
+  /** Answer in the tapped message when there is one (buttons), else as a new message (typed). */
+  out(chatId, text, extra, editId) {
+    if (!editId) return this.send(text, chatId, extra);
+    return this.api('editMessageText', { chat_id: chatId, message_id: editId, text, disable_web_page_preview: true, ...extra })
+      .catch(() => this.send(text, chatId, extra));
+  }
+
+  async loanChat({ kind, person, amount, cur }, chatId, messageId, { loanId = null, editId = null, claim = `telegram:loan:${chatId}:${messageId}` } = {}) {
+    if (!claim || !(await this.repo.claimTelegramMessage(claim))) return;
+    const send = (text, extra) => this.out(chatId, text, extra, editId);
+    const loansRow = [{ text: '🤝 Loans', callback_data: 'v:loans' }];
     const { date } = localNow(this.tz);
-    const undo = (data) => ({ reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: data }]] } });
+    const undo = (data) => ({ reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: data }], ...(editId ? [loansRow] : [])] } });
     try {
       if (kind === 'lend' || kind === 'borrow') {
         const l = await createLoan(this.repo, { person, dir: kind === 'lend' ? 'lent' : 'borrowed', cur, amount, date, logMoney: true }, date);
         const line = kind === 'lend' ? `🤝 You lent ${l.person} ${fmt(l.amount, l.cur)}` : `🤝 You borrowed ${fmt(l.amount, l.cur)} from ${l.person}`;
-        return this.send(`${line}\n${kind === 'lend' ? '🔴 Logged as money out' : '🟢 Logged as money in'}`, chatId, undo(`ul:${l.id}`));
+        return send(`${line}\n${kind === 'lend' ? '🔴 Logged as money out' : '🟢 Logged as money in'}`, undo(`ul:${l.id}`));
       }
       // A pay-back: lent loans are paid back to me, borrowed ones by me.
       const dir = kind === 'theyPaid' ? 'lent' : 'borrowed';
       const key = person.toLowerCase();
       const open = (await listLoans(this.repo, date)).filter((l) => !l.settled && l.dir === dir);
-      let who = open.filter((l) => l.person.toLowerCase() === key);
-      if (!who.length) who = open.filter((l) => l.person.toLowerCase().includes(key));
+      let who = loanId ? open.filter((l) => l.id === loanId) : open.filter((l) => l.person.toLowerCase() === key);
+      if (!who.length && !loanId) who = open.filter((l) => l.person.toLowerCase().includes(key));
       const names = [...new Set(who.map((l) => l.person))];
-      if (names.length > 1) return this.send(`More than one name matches "${person}": ${names.join(', ')}. Type the full name.`, chatId);
+      if (names.length > 1) return send(`More than one name matches "${person}": ${names.join(', ')}. Type the full name.`);
       if (!who.length) {
-        return this.send(dir === 'lent' ? `${person} doesn't owe you anything right now.` : `You don't owe ${person} anything right now.`, chatId);
+        return send(dir === 'lent' ? `${person} doesn't owe you anything right now.` : `You don't owe ${person} anything right now.`);
       }
       const target = (amount && who.find((l) => l.cur === cur)) || (amount ? null : who[0]);
-      if (!target) return this.send(`${who[0].person} has ${who.map((l) => fmt(l.left, l.cur)).join(' and ')} left. Type the amount in that currency, like ${who[0].cur === 'USD' ? '$5' : '5000៛'}.`, chatId);
+      if (!target) return send(`${who[0].person} has ${who.map((l) => fmt(l.left, l.cur)).join(' and ')} left. Type the amount in that currency, like ${who[0].cur === 'USD' ? '$5' : '5000៛'}.`);
       const before = new Set(target.payments.map((p) => p.id));
       const paid = amount || target.left;
       const after = await addPayment(this.repo, target.id, { amount: paid, date, logMoney: true }, date);
       const payment = after.payments.find((p) => !before.has(p.id));
       const head = dir === 'lent' ? `✅ ${after.person} paid you back ${fmt(paid, after.cur)}` : `✅ You paid back ${after.person} ${fmt(paid, after.cur)}`;
       const left = after.settled ? '🎉 All paid back.' : `Left: ${fmt(after.left, after.cur)}`;
-      return this.send(`${head}\n${dir === 'lent' ? '🟢 Logged as money in' : '🔴 Logged as money out'}\n${left}`, chatId, undo(`up:${after.id}:${payment.id}`));
+      return send(`${head}\n${dir === 'lent' ? '🟢 Logged as money in' : '🔴 Logged as money out'}\n${left}`, undo(`up:${after.id}:${payment.id}`));
     } catch (e) {
-      if (e instanceof ValidationError) return this.send(`I couldn't save that: ${e.message}`, chatId);
+      if (e instanceof ValidationError) return send(`I couldn't save that: ${e.message}`);
       throw e;
     }
+  }
+
+  /** Taps on the loan screens: pick a name, an amount, or how much was paid back. */
+  async loanButton(q, chatId) {
+    const msgId = q.message.message_id;
+    const today = localNow(this.tz).date;
+    const [, kind, a, b, c] = String(q.data).split(':');
+    const claim = `telegram:cb:${q.id}`;
+    if (kind === 'amt') {
+      const [amount, cur] = AMOUNTS[Number(c)] || [];
+      const loan = DIR[a] && amount && await this.repo.getLoan(b);
+      if (!loan) return;
+      return this.loanChat({ kind: a === 'L' ? 'lend' : 'borrow', person: loan.person, amount, cur }, chatId, msgId, { editId: msgId, claim });
+    }
+    if (kind === 'full' || kind === 'half') {
+      const loan = (await listLoans(this.repo, today)).find((l) => l.id === a);
+      if (!loan || loan.settled) return this.out(chatId, '✅ That loan is already paid back.', { reply_markup: { inline_keyboard: [[{ text: '‹ Loans', callback_data: 'v:loans' }]] } }, msgId);
+      const amount = kind === 'full' ? loan.left : Math.max(loan.cur === 'KHR' ? 1 : 0.01, Math.round((loan.left / 2) * (loan.cur === 'KHR' ? 1 : 100)) / (loan.cur === 'KHR' ? 1 : 100));
+      return this.loanChat({ kind: loan.dir === 'lent' ? 'theyPaid' : 'iPaid', person: loan.person, amount, cur: loan.cur }, chatId, msgId, { loanId: loan.id, editId: msgId, claim });
+    }
+    const screen = await renderLoanScreen(this.repo, q.data, today);
+    if (screen) await this.out(chatId, screen.text, { reply_markup: screen.reply_markup }, msgId);
+  }
+
+  /** A typed reply to a loan screen: a name and amount, an amount, or a pay-back amount. */
+  async loanReply(ref, text, chatId, msg) {
+    const [kind, a, b] = ref.split(':');
+    const opts = { editId: msg.reply_to_message.message_id };
+    let done;
+    if (kind === 'pay') {
+      const money = parseAmountOnly(text);
+      const loan = money?.amount && (await listLoans(this.repo, localNow(this.tz).date)).find((l) => l.id === a && !l.settled);
+      if (!loan) return false;
+      done = await this.loanChat({ kind: loan.dir === 'lent' ? 'theyPaid' : 'iPaid', person: loan.person, ...money }, chatId, msg.message_id, { loanId: loan.id, ...opts });
+    } else if (kind === 'new' && DIR[a]) {
+      let who;
+      if (b) {
+        const loan = await this.repo.getLoan(b);
+        const money = loan && parseAmountOnly(text);
+        who = money?.amount && { person: loan.person, ...money };
+      } else who = parseNameAmount(text);
+      if (!who) return false;
+      done = await this.loanChat({ kind: a === 'L' ? 'lend' : 'borrow', ...who }, chatId, msg.message_id, opts);
+    } else return false;
+    // The answer replaces the prompt; the typed reply is no longer needed.
+    await this.api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
+    return done !== false;
   }
 
   async undoLoan(chatId, messageId, data) {
