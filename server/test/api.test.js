@@ -555,3 +555,9 @@ test('Telegram message for an unreadable alert says what is wrong', async () => 
   assert.match(text, /No amount with a currency found/);
   assert.match(text, /"ACLEDA"/);
 });
+
+test('unreadable alert notice carries a Review button', async () => {
+  const { replyExtra } = await import('../src/telegram.js');
+  assert.equal(replyExtra({ status: 'pending' }).reply_markup.inline_keyboard[0][0].callback_data, 'v:review');
+  assert.deepEqual(replyExtra({ status: 'logged' }), {});
+});
