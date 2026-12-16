@@ -466,6 +466,7 @@ function AlertsView({ meta, version, onOpen, onReview, onChanged, toast, saveSet
             </span>
           </span>
         </div>
+        <Switch label="Accept iPhone Shortcut notifications" hint="Off: this server ignores everything the Shortcut sends. Turn it off for a phone you only test with" checked={meta.settings.shortcutEnabled !== false} onChange={(v) => saveSetting({ shortcutEnabled: v })} />
         <Switch label="Log readable alerts straight away" hint="Off: every alert waits under Needs a check" checked={meta.settings.autoLogAlerts} onChange={(v) => saveSetting({ autoLogAlerts: v })} />
       </div>
     </>

@@ -59,6 +59,8 @@ export function createApp({
     const text = typeof b === 'string' ? b : b.text || b.message || b.body || b.msg || b.content;
     if (!text || typeof text !== 'string') return res.status(400).json({ error: 'Send the alert as JSON {"text": "..."}' });
     const channel = b.channel === 'paste' ? 'paste' : 'sms';
+    // The owner can switch the iPhone Shortcut off in Settings; its notifications are then dropped before anything is saved.
+    if (channel === 'sms' && !(await repo.getSettings()).shortcutEnabled) return res.status(200).json({ status: 'off' });
     const sourceBank = sourceBankForIngest(b.bank, text);
     const notificationAt = notificationDateForIngest(b.notificationAt);
     // Phone notifications with no amount and no reference (offers, security notices) are dropped quietly.

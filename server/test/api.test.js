@@ -906,3 +906,24 @@ test('a bank that goes quiet for three days gets one Telegram warning', async ()
   assert.ok(!(await checkQuietBanks(repo, bot, { now: t0 + day })).includes('QuietTestBank'), 'warns once per silence');
   for (const id of ids) db.prepare('DELETE FROM alerts WHERE id = ?').run(id);
 });
+
+test('turning the Shortcut switch off makes the server ignore Shortcut notifications', async () => {
+  const post = (body) => fetch(`${base}/api/ingest`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ingest-token': 'sms-token-456' }, body: JSON.stringify(body) }).then((r) => r.json());
+  const text = 'Received from SWITCH TESTER\nAmount: $1.11\nSender Bank: ABA\nRef: SWITCHOFF1';
+  assert.equal((await call('GET', '/api/settings')).body.shortcutEnabled, true);
+  await call('PUT', '/api/settings', { shortcutEnabled: false });
+  try {
+    sent.length = 0;
+    assert.equal((await post({ text, bank: 'Wing' })).status, 'off');
+    assert.equal(sent.length, 0);
+    assert.equal((await call('GET', '/api/entries?month=2026-12')).body.some((e) => e.amount === 1.11), false);
+    const pasted = await call('POST', '/api/alerts', { text });
+    assert.equal(pasted.body.status, 'logged', 'the paste box still works');
+    await repo.deleteEntry(pasted.body.entry.id);
+  } finally {
+    await call('PUT', '/api/settings', { shortcutEnabled: true });
+  }
+  const back = await post({ text: 'Received from SWITCH TESTER\nAmount: $1.12\nSender Bank: ABA\nRef: SWITCHON1', bank: 'Wing' });
+  assert.equal(back.status, 'logged');
+  await repo.deleteEntry(back.entry.id);
+});
