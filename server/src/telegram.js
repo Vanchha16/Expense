@@ -2,6 +2,7 @@
 // Only chats listed in TELEGRAM_CHAT_ID are served; everyone else is ignored.
 
 import { ingestAlert, acceptAlert, approvalFields } from './alerts.js';
+import { parseBankAlert } from './bankAlert.js';
 import { renderView, parseView, alertByRef } from './telegramMenu.js';
 import { readBankPdf, withFileRef, MAX_PDF_BYTES } from './receipt.js';
 import { parseQuickAdd, quickCategory } from './quickAdd.js';
@@ -198,6 +199,11 @@ export class TelegramBot {
     // "2.5 coffee", "15000 lunch", "+300 salary": a payment typed by hand.
     const quick = !msg.forward_origin && !msg.forward_date && parseQuickAdd(text);
     if (quick) return this.quickAdd(quick, chatId, msg.message_id);
+
+    // Plain typed text that is not a bank alert (a note, a question, "hello") is ignored instead of filling Review.
+    // Forwarded messages still go through, so an alert in an unknown format is kept for review.
+    if (!msg.forward_origin && !msg.forward_date
+      && parseBankAlert(text, { today: localNow(this.tz).date }).reasons.includes('Does not look like a bank alert')) return;
 
     // Forwarded messages keep their original send time; use it when the alert has no date of its own.
     const origSec = msg.forward_origin?.date || msg.forward_date || msg.date;

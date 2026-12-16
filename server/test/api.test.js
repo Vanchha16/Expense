@@ -782,3 +782,23 @@ test('Telegram loans: everyday wording only counts when the person has an open l
   assert.match(calls.filter((c) => c.method === 'editMessageText').at(-1).body.text, /I borrowed · who\?/);
   for (const l of await mine()) await call('DELETE', `/api/loans/${l.id}`);
 });
+
+test('Telegram ignores plain text that is not a bank alert, but keeps forwarded and real alerts', async () => {
+  sent = [];
+  const pendingBefore = await repo.countPendingAlerts();
+  let id = 1200;
+  const say = (text, extra = {}) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: Math.floor(Date.now() / 1000), text, ...extra } });
+  await say('hello there');
+  await say('Grab ride');
+  await say('ah yi 50$');
+  assert.equal(sent.length, 0);
+  assert.equal(await repo.countPendingAlerts(), pendingBefore);
+  // Forwarded text is still kept for review, even when it is not recognised.
+  await say('some odd message', { forward_origin: { date: 1765595000 } });
+  assert.match(sent.at(-1).text, /Needs a check/);
+  assert.equal(await repo.countPendingAlerts(), pendingBefore + 1);
+  // A typed real alert is still read.
+  await say('$4.00 paid by Test Person (*9) on Dec 13, 10:00 AM via ABA PAY. Trx. ID: 99887711');
+  assert.match(sent.at(-1).text, /^Logged money in: \+\$4\.00/);
+  for (const a of await repo.listAlerts({ status: 'pending', limit: 50 })) if (a.rawText === 'some odd message') await repo.setAlertStatus(a.id, 'dismissed');
+});
