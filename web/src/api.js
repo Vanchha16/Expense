@@ -9,11 +9,22 @@ let accountToken = null;
 export const setAccountToken = (token) => { accountToken = token; };
 const bearer = () => `Bearer ${accountToken ?? getCode()}`;
 
+// How many requests are running, so the top progress bar knows when to show.
+let inFlight = 0;
+const busyListeners = new Set();
+const setBusy = (delta) => { inFlight += delta; busyListeners.forEach((fn) => fn(inFlight)); };
+export const onBusy = (fn) => { busyListeners.add(fn); return () => busyListeners.delete(fn); };
+
 export class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
 
 export async function api(method, path, body) {
+  setBusy(1);
+  try { return await request(method, path, body); } finally { setBusy(-1); }
+}
+
+async function request(method, path, body) {
   if (PREVIEW) {
     const { localApi } = await import('@local');
     try { return await localApi(method, path, body); } catch (e) { throw new ApiError(e.message, e.status || 500); }

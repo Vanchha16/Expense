@@ -4,7 +4,7 @@ import { api, getCode, setCode, setAccountToken, ApiError, PREVIEW } from './api
 import { AccountLogin } from './account.jsx';
 import { fmt, longDate } from './lib.js';
 import { EntryDetail } from './detail.jsx';
-import { LoadFailure, LoadingState, Sheet, Toast } from './components.jsx';
+import { LoadFailure, LoadingState, Sheet, Toast, TopProgress } from './components.jsx';
 import { EntryForm, RepeatForm } from './forms.jsx';
 import { HomeScreen, HistoryScreen, StatsScreen, AutoScreen, SettingsScreen } from './screens.jsx';
 import { LoansScreen, LoanForm, LoanDetail } from './loans.jsx';
@@ -371,6 +371,7 @@ function Tracker({ account = null }) {
           <LoanForm initial={sheet.loan} today={meta.today} people={sheet.people} onSubmit={saveLoan} />
         </Sheet>
       )}
+      <TopProgress />
       <Toast toast={toast} onUndo={undo} />
     </>
   );
