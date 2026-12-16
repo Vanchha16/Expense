@@ -68,6 +68,17 @@ export function createSqlRepo(driver, db) {
       .map((row) => mapLoan(row, payments.get(row.id) || []));
   }
 
+  // Menu message ids by chat. The first version kept a single "chatId:messageId" under telegramMenu.
+  function telegramMenus(rows, legacy) {
+    const menus = {};
+    const [oldChat, oldId] = String(legacy || '').split(':');
+    if (oldChat && Number(oldId) > 0) menus[oldChat] = Number(oldId);
+    for (const r of rows) {
+      if (r.k.startsWith('telegramMenu:') && Number(r.v) > 0) menus[r.k.slice('telegramMenu:'.length)] = Number(r.v);
+    }
+    return menus;
+  }
+
   async function readSettings(connection = driver) {
     const rows = await connection.query('SELECT k, v FROM settings');
     const s = { ...SETTINGS_DEFAULTS, ...Object.fromEntries(rows.map((r) => [r.k, r.v])) };
@@ -78,7 +89,7 @@ export function createSqlRepo(driver, db) {
       summaryEnabled: s.summaryEnabled === '1',
       summaryTime: isHm(s.summaryTime) ? s.summaryTime : '00:00',
       lastSummaryDate: s.lastSummaryDate,
-      telegramMenu: s.telegramMenu || '', // "chatId:messageId" of the bot's menu message
+      telegramMenus: telegramMenus(rows, s.telegramMenu), // { chatId: messageId } of the bot's menu message in each chat
     };
   }
 
@@ -96,7 +107,10 @@ export function createSqlRepo(driver, db) {
       out.summaryTime = patch.summaryTime;
     }
     if (patch.lastSummaryDate !== undefined) out.lastSummaryDate = String(patch.lastSummaryDate);
-    if (patch.telegramMenu !== undefined) out.telegramMenu = String(patch.telegramMenu);
+    // One row per chat, so two chats saving their menus at the same moment never overwrite each other.
+    for (const [chat, id] of Object.entries(patch.telegramMenus || {})) {
+      if (/^-?\d{1,20}$/.test(chat) && Number.isInteger(Number(id)) && Number(id) > 0) out[`telegramMenu:${chat}`] = String(id);
+    }
     for (const [k, v] of Object.entries(out)) {
       await connection.execute('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [k, v]);
     }

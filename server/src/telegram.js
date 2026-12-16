@@ -82,14 +82,14 @@ export class TelegramBot {
       const m = await this.api('sendMessage', { chat_id: chatId, text: 'Updating buttons…', reply_markup: { remove_keyboard: true } }).catch(ignore);
       if (m) await this.api('deleteMessage', { chat_id: chatId, message_id: m.message_id }).catch(ignore);
     }
-    const { telegramMenu } = await this.repo.getSettings();
-    const [oldChat, oldId] = String(telegramMenu || '').split(':');
+    const { telegramMenus } = await this.repo.getSettings();
+    const oldId = telegramMenus[chatId];
     const { text, reply_markup } = await renderView(this.repo, view, localNow(this.tz));
     const sent = await this.send(text, chatId, { reply_markup });
-    await this.repo.updateSettings({ telegramMenu: `${chatId}:${sent.message_id}` });
-    if (oldChat === chatId && oldId && Number(oldId) !== sent.message_id) {
+    await this.repo.updateSettings({ telegramMenus: { [chatId]: sent.message_id } });
+    if (oldId && oldId !== sent.message_id) {
       // Telegram refuses to delete messages older than 48 hours; that old menu then simply stays.
-      await this.api('deleteMessage', { chat_id: chatId, message_id: Number(oldId) }).catch(ignore);
+      await this.api('deleteMessage', { chat_id: chatId, message_id: oldId }).catch(ignore);
     }
     return sent;
   }
