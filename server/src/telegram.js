@@ -185,7 +185,14 @@ export class TelegramBot {
     }
 
     // "lent Sok 20", "Sok returned 10", "borrowed Dara 50", "repaid Dara 20": loans typed by hand.
-    const loan = !msg.forward_origin && !msg.forward_date && parseLoanText(text);
+    let loan = !msg.forward_origin && !msg.forward_date && parseLoanText(text);
+    if (loan?.weak) {
+      // "paid Grab 3" is only a pay-back when that person really has an open loan; otherwise it is a normal message.
+      const dir = loan.kind === 'theyPaid' ? 'lent' : 'borrowed';
+      const key = loan.person.toLowerCase();
+      const open = (await listLoans(this.repo, localNow(this.tz).date)).some((l) => !l.settled && l.dir === dir && l.person.toLowerCase() === key);
+      if (!open) loan = null;
+    }
     if (loan) return this.loanChat(loan, chatId, msg.message_id);
 
     // "2.5 coffee", "15000 lunch", "+300 salary": a payment typed by hand.
@@ -289,7 +296,12 @@ export class TelegramBot {
     if (kind === 'amt') {
       const [amount, cur] = AMOUNTS[Number(c)] || [];
       const person = b === '-' ? ask?.name : (await this.repo.getLoan(b))?.person;
-      if (!DIR[a] || !amount || !person) return;
+      if (!DIR[a] || !amount) return;
+      if (!person) { // the question expired: ask again instead of a dead button
+        const again = await renderLoanScreen(this.repo, `l:new:${a}`, today, null);
+        await this.repo.setTelegramAsk(chatId, { ref: `new:${a}`, messageId: msgId });
+        return this.out(chatId, again.text, { reply_markup: again.reply_markup }, msgId);
+      }
       await this.repo.setTelegramAsk(chatId, null);
       return this.loanChat({ kind: a === 'L' ? 'lend' : 'borrow', person, amount, cur }, chatId, msgId, { editId: msgId, claim });
     }

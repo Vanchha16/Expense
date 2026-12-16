@@ -13,7 +13,10 @@ const RULES = [
   { kind: 'borrow', re: new RegExp(String.raw`^(?:i\s+)?(?:borrowed|borrow)\s+(?:from\s+)?${NAME}\s+${AMT}$`, 'i'), order: 'name-amt' },
   { kind: 'borrow', re: new RegExp(String.raw`^(?:i\s+)?(?:borrowed|borrow)\s+${AMT}\s+from\s+${NAME}$`, 'i'), order: 'amt-name' },
   { kind: 'iPaid', re: new RegExp(String.raw`^(?:i\s+)?(?:repaid|repay|paid back|pay back|returned to|return to)\s+(?:to\s+)?${NAME}(?:\s+${AMT})?$`, 'i'), order: 'name-amt' },
-  { kind: 'theyPaid', re: new RegExp(String.raw`^${NAME}\s+(?:repaid|returned|paid me back|paid back|returned me)(?:\s+${AMT})?$`, 'i'), order: 'name-amt' },
+  { kind: 'theyPaid', re: new RegExp(String.raw`^${NAME}\s+(?:repaid|returned|paid me back|pay me back|paid back|pay back|returned me)(?:\s+${AMT})?$`, 'i'), order: 'name-amt' },
+  // Everyday wording that could also be a normal payment ("paid Grab 3"): only a loan when that person has an open one.
+  { kind: 'iPaid', weak: true, re: new RegExp(String.raw`^(?:i\s+)?(?:paid|pay|returned|return)\s+(?:to\s+)?${NAME}(?:\s+${AMT})?$`, 'i'), order: 'name-amt' },
+  { kind: 'theyPaid', weak: true, re: new RegExp(String.raw`^${NAME}\s+(?:paid|pays)(?:\s+me)?(?:\s+${AMT})?$`, 'i'), order: 'name-amt' },
 ];
 
 function amountOf(pre, num, post) {
@@ -30,7 +33,7 @@ function amountOf(pre, num, post) {
 export function parseLoanText(text) {
   const t = String(text || '').trim().replace(/\s+/g, ' ');
   if (!t || t.length > 80) return null;
-  for (const { kind, re, order } of RULES) {
+  for (const { kind, re, order, weak } of RULES) {
     const m = t.match(re);
     if (!m) continue;
     const name = (order === 'amt-name' ? m[4] : m[1]).trim();
@@ -38,7 +41,7 @@ export function parseLoanText(text) {
     const money = amountOf(pre, num, post);
     if (!name || !money) return null;
     if (!money.amount && (kind === 'lend' || kind === 'borrow')) return null;
-    return { kind, person: name, ...money };
+    return { kind, person: name, ...money, ...(weak ? { weak: true } : {}) };
   }
   return null;
 }

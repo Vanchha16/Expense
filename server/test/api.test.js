@@ -758,3 +758,27 @@ test('Telegram loan question closes after the first reply, even when it is not a
   await type('Grab ride'); // would have become a loan name if the question were still open
   assert.equal((await call('GET', '/api/loans')).body.length, before);
 });
+
+test('Telegram loans: everyday wording only counts when the person has an open loan; expired buttons ask again', async () => {
+  const { parseLoanText } = await import('../src/loanChat.js');
+  assert.equal(parseLoanText('I paid Wordy 20').weak, true);
+  assert.equal(parseLoanText('Wordy pay back 10').kind, 'theyPaid');
+  assert.equal(parseLoanText('Wordy paid me 10').weak, true);
+  sent = []; calls = [];
+  let id = 1100;
+  const say = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
+  const mine = async () => (await call('GET', '/api/loans')).body.filter((l) => l.person === 'Wordy');
+  // No loan yet: "paid Wordy 5" is not a loan message, so it is not answered as one.
+  await say('paid Wordy 5');
+  assert.ok(!sent.some((m) => /owe/.test(m.text)));
+  await say('borrowed Wordy 30');
+  await say('paid Wordy 5');
+  assert.match(sent.at(-1).text, /^✅ You paid back Wordy \$5\.00[\s\S]*Left: \$25\.00/);
+  await say('I returned Wordy 5');
+  assert.match(sent.at(-1).text, /Left: \$20\.00/);
+  // A name button tapped after the question expired asks again.
+  await bot.repo.setTelegramAsk('111', null);
+  await bot.handleUpdate({ update_id: id, callback_query: { id: `ex${id++}`, data: 'l:amt:B:-:3', message: { message_id: 995, chat: { id: 111 } } } });
+  assert.match(calls.filter((c) => c.method === 'editMessageText').at(-1).body.text, /I borrowed · who\?/);
+  for (const l of await mine()) await call('DELETE', `/api/loans/${l.id}`);
+});
