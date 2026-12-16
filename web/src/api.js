@@ -50,18 +50,3 @@ export async function saveText(filename, text, { json = false } = {}) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   return 'saved';
 }
-
-/** For non-JSON requests such as raw audio uploads and file downloads. */
-export async function apiRaw(method, path, body, headers = {}) {
-  let res;
-  try {
-    res = await fetch(BASE + '/api' + path, { method, headers: { authorization: bearer(), ...headers }, body });
-  } catch {
-    throw new ApiError('Cannot reach the server. Check your connection.', 0);
-  }
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new ApiError(data?.error || `Request failed (${res.status})`, res.status);
-  }
-  return res;
-}

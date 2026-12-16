@@ -29,7 +29,7 @@ After deploying the account-aware frontend and function, run `SELECT expense_acc
 
 `GET /api/auth/config` reports the current login mode. In account mode the app sends the signed Supabase access token as the bearer credential. Review the tenant-isolation check in [supabase/checks/expense_accounts.sql](supabase/checks/expense_accounts.sql).
 
-For scheduled repeat payments and summaries, set an `EXPENSE_CRON_SECRET` in the function and call `expense_private.configure_automation(function_url, cron_secret)` as the database owner with that same secret. The database stores the URL and secret in Vault. To enable Telegram, also configure the bot and webhook variables from [server/.env.example](server/.env.example). The hosted tracker includes backup and restore. Run the Node server for meeting recording and transcription.
+For scheduled repeat payments and summaries, set an `EXPENSE_CRON_SECRET` in the function and call `expense_private.configure_automation(function_url, cron_secret)` as the database owner with that same secret. The database stores the URL and secret in Vault. To enable Telegram, also configure the bot and webhook variables from [server/.env.example](server/.env.example). The hosted tracker includes backup and restore.
 
 ## Vercel frontend
 
@@ -62,21 +62,6 @@ Download a JSON backup with **Settings → Back up**. To move data from the prev
 
 For a database-level backup, use `sqlite3 data/money.db ".backup backup.db"` with the app running, or stop the app and copy `money.db`.
 
-## Meeting transcriber (Khmer and English)
-
-**Meetings** (the mic button in the top bar) records a meeting and shows every phrase in Khmer and English side by side. You can also upload a recording afterwards.
-
-- Live recording uses Azure AI Speech (km-KH and en-US, switching language mid-meeting). The browser streams audio straight to Azure with a 10-minute token from your server, so the key never reaches the browser.
-- Each final phrase is posted to the server, translated to the other language (Azure Translator by default, Google Cloud Translation with `TRANSLATOR=google`), and saved with speaker, time, spoken language, Khmer and English text. Failed translations are retried 3 times, then marked with a **Retry** button.
-- Click any cell to edit it. Editing the spoken side translates the other side again.
-- The raw audio is kept in `AUDIO_DIR/<meeting id>/`. Deleting a meeting deletes its folder.
-- Export a meeting as TXT, DOCX or SRT (Khmer line, then English line).
-- Uploads need `ffmpeg` on the server (already in the Docker image).
-
-Setup: create an Azure AI Speech resource (Southeast Asia region keeps audio close) and set `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` and, if separate, `AZURE_TRANSLATOR_KEY`. See `server/.env.example`. The browser needs HTTPS (or localhost) to use the microphone.
-
-Notes: this app has one shared access code, so meetings are not per-user. Meetings are not part of the JSON backup, so back up `money.db` and the audio folder together. Tell people before you press Record: it records their voices and sends them to Azure.
-
 ## Configuration
 
 All secrets live in environment variables (`.env`, which git ignores). None are in the code.
@@ -91,9 +76,6 @@ All secrets live in environment variables (`.env`, which git ignores). None are 
 | `TELEGRAM_CHAT_ID` | Your chat id. Only these chats are served (comma-separate several) |
 | `TELEGRAM_MODE` | `polling` (default, needs no public URL), `webhook`, or `off` |
 | `TELEGRAM_WEBHOOK_SECRET` | Webhook mode only |
-| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Meeting transcriber speech-to-text (region default `southeastasia`) |
-| `TRANSLATOR`, `AZURE_TRANSLATOR_KEY`, `AZURE_TRANSLATOR_REGION`, `GOOGLE_TRANSLATE_API_KEY` | Khmer and English translation: `azure` (default) or `google` |
-| `AUDIO_DIR` | Where meeting audio is stored. Default `data/audio` in the server folder |
 | `CORS_ORIGIN` | Only if the web app is hosted on a different domain from the API (then build the web app with `VITE_API_URL=https://your-api`) |
 
 Exchange rate, default currency, auto-logging alerts, and the summary time and on/off switch are set in the app.
