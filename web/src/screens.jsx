@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, ArrowDownLeft, ArrowUpRight, Bell, CalendarClock, ChevronRight, ClipboardPaste, Download, Inbox,
-  LogOut, Plus, Repeat, Search, Send, Smartphone, TrendingDown, TrendingUp,
+  HandCoins, LogOut, Plus, Repeat, Search, Send, Smartphone, TrendingDown, TrendingUp, Zap,
 } from 'lucide-react';
 import { api, saveText } from './api.js';
 import { ChangePassword } from './account.jsx';
@@ -17,7 +17,7 @@ const curName = (c) => (c === 'USD' ? 'USD' : 'Riel');
 const directionLabels = { in: 'Money in', out: 'Money out' };
 
 /* ======================= Home ======================= */
-export function HomeScreen({ meta, monthEntries, version, onOpen, goReview, goHistory, goRepeat, goLoans, onAdd }) {
+export function HomeScreen({ meta, monthEntries, version, onOpen, goReview, goHistory, goRepeat, goLoans, onAdd, onAddLoan }) {
   const today = meta.today;
   const todayList = monthEntries.filter((e) => e.date === today);
   const s = sums(todayList), m = sums(monthEntries);
@@ -54,6 +54,15 @@ export function HomeScreen({ meta, monthEntries, version, onOpen, goReview, goHi
           </div>
         </section>
 
+        <nav className="quick" aria-label="Quick actions">
+          <button type="button" style={{ '--q': 'var(--out)' }} onClick={() => onAdd('out')}><span className="q-ico"><ArrowUpRight size={20} aria-hidden="true" /></span>Money out</button>
+          <button type="button" style={{ '--q': 'var(--in)' }} onClick={() => onAdd('in')}><span className="q-ico"><ArrowDownLeft size={20} aria-hidden="true" /></span>Money in</button>
+          <button type="button" style={{ '--q': 'var(--plum)' }} onClick={onAddLoan}><span className="q-ico"><HandCoins size={20} aria-hidden="true" /></span>Loan</button>
+          <button type="button" style={{ '--q': 'var(--warn)' }} onClick={goReview}><span className="q-ico"><Zap size={20} aria-hidden="true" /></span>Review
+            {meta.pendingAlerts > 0 && <span className="badge" aria-label={`${meta.pendingAlerts} to review`}>{meta.pendingAlerts > 99 ? '99+' : meta.pendingAlerts}</span>}
+          </button>
+        </nav>
+
         {meta.pendingAlerts > 0 && (
           <button type="button" className="banner" onClick={goReview}>
             <AlertTriangle size={18} aria-hidden="true" />
@@ -84,7 +93,7 @@ export function HomeScreen({ meta, monthEntries, version, onOpen, goReview, goHi
           <div className="card empty">
             <span className="empty-mark"><Inbox size={24} aria-hidden="true" /></span>
             <p>No payments this month yet.</p>
-            <button type="button" className="btn" onClick={onAdd}><Plus size={18} />Add a payment</button>
+            <button type="button" className="btn" onClick={() => onAdd()}><Plus size={18} />Add a payment</button>
           </div>
         )}
 
