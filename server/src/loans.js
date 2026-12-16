@@ -124,14 +124,14 @@ export function loanLines(loans, today, { all = false } = {}) {
   if (!open.length) return [];
   const t = loanTotals(open);
   const money = (o) => ['USD', 'KHR'].filter((c) => o[c]).map((c) => fmt(o[c], c)).join(' + ');
-  const lines = ['Loans'];
-  if (money(t.owedToMe)) lines.push(`Owed to you: ${money(t.owedToMe)}`);
-  if (money(t.iOwe)) lines.push(`You owe: ${money(t.iOwe)}`);
+  const lines = ['🤝 Loans'];
+  if (money(t.owedToMe)) lines.push(`💰 Owed to you: ${money(t.owedToMe)}`);
+  if (money(t.iOwe)) lines.push(`💸 You owe: ${money(t.iOwe)}`);
   const due = all ? open : open.filter((l) => l.dueDate && l.dueDate <= today);
   for (const l of due) {
     const who = l.dir === 'lent' ? `${l.person} owes you` : `You owe ${l.person}`;
     const when = !l.dueDate ? '' : l.overdueDays ? ` (${l.overdueDays} ${l.overdueDays === 1 ? 'day' : 'days'} late)` : l.dueDate === today ? ' (due today)' : ` (due ${l.dueDate})`;
-    lines.push(`• ${who} ${fmt(l.left, l.cur)}${when}`);
+    lines.push(`${l.overdueDays ? '⏰' : l.dueDate === today ? '📌' : '•'} ${who} ${fmt(l.left, l.cur)}${when}`);
   }
   return lines;
 }

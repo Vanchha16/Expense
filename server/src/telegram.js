@@ -11,7 +11,7 @@ import { renderLoanScreen, AMOUNTS, DIR } from './telegramLoans.js';
 import { createLoan, addPayment, deleteLoan, deletePayment, listLoans } from './loans.js';
 import { ValidationError } from './model.js';
 import { localNow } from './time.js';
-import { fmt, signed } from './format.js';
+import { fmt, signed, catLabel } from './format.js';
 
 const HELP = [
   'Type a payment to add it: "2.5 coffee", "15000 lunch" (riel), "+300 salary" (money in).',
@@ -505,10 +505,13 @@ export function replyFor(result) {
   }
   if (result.status === 'logged') {
     const e = result.entry;
-    const who = [e.counterparty, e.bank].filter(Boolean).join(' · ');
-    return `Logged money ${e.type}: ${e.type === 'in' ? '+' : '−'}${fmt(e.amount, e.cur)} · ${e.cat}\n${who ? who + ' · ' : ''}${e.date}${e.time ? ' ' + e.time : ''}`;
+    const lines = [`${e.type === 'in' ? '🟢' : '🔴'} Logged money ${e.type}: ${e.type === 'in' ? '+' : '−'}${fmt(e.amount, e.cur)}`, catLabel(e.cat)];
+    if (e.counterparty) lines.push(`👤 ${e.counterparty}`);
+    if (e.bank) lines.push(`🏦 ${e.bank}`);
+    lines.push(`🕒 ${e.date}${e.time ? ' ' + e.time : ''}`);
+    return lines.join('\n');
   }
-  if (result.status === 'duplicate') return 'Already logged this one.';
+  if (result.status === 'duplicate') return '♻️ Already logged this one.';
   if (result.status === 'pending') {
     const a = result.alert;
     const bank = a.parsed?.bank || a.bank;
@@ -516,5 +519,5 @@ export function replyFor(result) {
     const raw = String(a.rawText || '').trim().slice(0, 200);
     return `⚠️ Needs a check: ${title}${bank ? ` · ${bank}` : ''}\n${a.reasons.join('; ')}.${raw ? `\n📝 "${raw}"` : ''}\nTap Review to finish it.`;
   }
-  return 'Nothing to log.';
+  return '🤷 Nothing to log.';
 }
