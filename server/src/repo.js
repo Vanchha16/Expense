@@ -187,6 +187,10 @@ export function createSqlRepo(driver, db) {
       if (changed === 0) return null;
       return this.getEntry(id);
     },
+    // True the first time a Telegram message is seen, so a retried delivery never repeats its action.
+    async claimTelegramMessage(messageKey) {
+      return (await run('INSERT INTO telegram_quick_adds (message_key) VALUES (?) ON CONFLICT DO NOTHING', [messageKey])) > 0;
+    },
     async createTelegramQuickAdd(input, messageKey) {
       return driver.transaction('write', async (connection) => {
         // Keep the marker independent of the payment so a retry after Undo cannot recreate it.
