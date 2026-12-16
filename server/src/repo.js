@@ -16,6 +16,10 @@ const SETTINGS_DEFAULTS = {
   lastSummaryDate: '',
 };
 
+const jsonRow = (rows, key) => {
+  try { const v = JSON.parse(rows.find((r) => r.k === key)?.v ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+};
+
 const mapEntry = (r) => r && ({
   id: r.id, date: r.date, time: r.time, type: r.type, amount: Number(r.amount), cur: r.cur, cat: r.cat, note: r.note,
   source: r.source, bank: r.bank, counterparty: r.counterparty, ref: r.ref, recurringId: r.recurring_id,
@@ -91,6 +95,8 @@ export function createSqlRepo(driver, db) {
       summaryEnabled: s.summaryEnabled === '1',
       summaryTime: isHm(s.summaryTime) ? s.summaryTime : '00:00',
       lastSummaryDate: s.lastSummaryDate,
+      telegramChats: jsonRow(rows, 'telegramChats').filter((c) => /^-?\d{1,20}$/.test(String(c))).map(String), // chats added in the app, on top of TELEGRAM_CHAT_ID
+      telegramRequests: jsonRow(rows, 'telegramRequests'), // unknown chats that wrote to the bot and wait to be allowed
       telegramMenus: telegramMenus(rows, s.telegramMenu), // { chatId: messageId } of the bot's menu message in each chat
     };
   }
@@ -109,6 +115,15 @@ export function createSqlRepo(driver, db) {
       if (!isHm(patch.summaryTime)) throw new ValidationError('summaryTime must be HH:MM');
       out.summaryTime = patch.summaryTime;
     }
+    if (patch.telegramChats !== undefined) {
+      const ids = [...new Set((Array.isArray(patch.telegramChats) ? patch.telegramChats : []).map((c) => String(c).trim()))];
+      if (ids.some((c) => !/^-?\d{1,20}$/.test(c))) throw new ValidationError('A Telegram chat id is a number, like 123456789');
+      if (ids.length > 10) throw new ValidationError('At most 10 extra Telegram chats');
+      out.telegramChats = JSON.stringify(ids);
+      const waiting = jsonRow(await connection.query('SELECT k, v FROM settings WHERE k = ?', ['telegramRequests']), 'telegramRequests');
+      out.telegramRequests = JSON.stringify(waiting.filter((r) => !ids.includes(String(r.id))));
+    }
+    if (patch.clearTelegramRequests) out.telegramRequests = '[]';
     if (patch.lastSummaryDate !== undefined) out.lastSummaryDate = String(patch.lastSummaryDate);
     // One row per chat, so two chats saving their menus at the same moment never overwrite each other.
     for (const [chat, id] of Object.entries(patch.telegramMenus || {})) {
@@ -229,6 +244,14 @@ export function createSqlRepo(driver, db) {
         o.count++;
       }
       return Object.values(out);
+    },
+    // Remembers a chat that is not allowed yet, so the owner can allow it from Settings (newest five, no repeats).
+    async noteTelegramRequest({ id, name }) {
+      const rows = await q('SELECT k, v FROM settings WHERE k = ?', ['telegramRequests']);
+      const waiting = jsonRow(rows, 'telegramRequests');
+      if (waiting.some((r) => String(r.id) === String(id))) return;
+      const next = [{ id: String(id), name: String(name || '').slice(0, 40), at: Date.now() }, ...waiting].slice(0, 5);
+      await run('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', ['telegramRequests', JSON.stringify(next)]);
     },
     async getNote(key) {
       return (await q('SELECT v FROM settings WHERE k = ?', [key]))[0]?.v ?? null;

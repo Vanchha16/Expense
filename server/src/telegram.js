@@ -50,7 +50,8 @@ export class TelegramBot {
   constructor({ token, chatIds, tz, repo, fetchImpl = fetch, log = console, limits = /** @type {{ max: number, perMs: number } | null} */ (null) }) {
     this.limits = limits;
     this.token = token;
-    this.chatIds = chatIds;
+    this.baseChatIds = chatIds; // from TELEGRAM_CHAT_ID
+    this.extraChatIds = []; // added in the app's Settings
     this.tz = tz;
     this.repo = repo;
     this.fetch = fetchImpl;
@@ -61,6 +62,13 @@ export class TelegramBot {
   }
 
   get enabled() { return !!this.token; }
+  get chatIds() { return [...new Set([...this.baseChatIds, ...this.extraChatIds])]; }
+
+  // Chats allowed in Settings can change at any time, so look them up when an update arrives.
+  async loadChats() {
+    try { this.extraChatIds = (await this.repo.getSettings()).telegramChats || []; } catch { /* keep the last list */ }
+  }
+
   get connected() { return this.enabled && this.chatIds.length > 0; }
 
   /** Stops a loop from flooding Telegram: refuses to send while paused, and past the per-chat limit. */
@@ -130,6 +138,7 @@ export class TelegramBot {
   /** A button tap: answer it and rewrite the menu message in place. */
   async handleButton(q) {
     const chatId = String(q.message?.chat?.id ?? '');
+    await this.loadChats();
     await this.api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
     if (!this.chatIds.includes(chatId) || !q.message) return;
     if (String(q.data).startsWith('l:')) return this.loanButton(q, chatId);
@@ -164,11 +173,16 @@ export class TelegramBot {
     if (!msg || !msg.chat) return;
     const chatId = String(msg.chat.id);
     const text = (msg.text || msg.caption || '').trim();
+    await this.loadChats();
 
     if (!this.chatIds.includes(chatId)) {
       // Help first-time setup without exposing anything: only reply when no chat is configured yet.
       if (this.chatIds.length === 0 && /^\/start\b/.test(text)) {
         await this.send(`This chat's id is ${chatId}. Put TELEGRAM_CHAT_ID=${chatId} in the server's environment and restart it to connect.`, chatId);
+      }
+      else if (this.chatIds.length > 0 && msg.chat.type === 'private') {
+        // Stay silent to strangers, but let the owner see the request in Settings and allow it.
+        await this.repo.noteTelegramRequest({ id: chatId, name: [msg.chat.first_name, msg.chat.last_name].filter(Boolean).join(' ') || msg.chat.username }).catch(() => {});
       }
       return;
     }
