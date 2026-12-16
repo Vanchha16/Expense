@@ -42,3 +42,16 @@ export function parseLoanText(text) {
   }
   return null;
 }
+
+/** "12.5", "$12", "30000៛": an amount on its own, for replies to a loan prompt. */
+export function parseAmountOnly(text) {
+  const m = String(text || '').trim().match(new RegExp(String.raw`^${AMT}$`, 'i'));
+  return m ? amountOf(m[1], m[2], m[3]) : null;
+}
+
+/** "Sok 20": a name and an amount, for replies to the "who?" prompt. */
+export function parseNameAmount(text) {
+  const m = String(text || '').trim().replace(/\s+/g, ' ').match(new RegExp(String.raw`^${NAME}\s+${AMT}$`, 'i'));
+  const money = m && amountOf(m[2], m[3], m[4]);
+  return money?.amount ? { person: m[1].trim(), ...money } : null;
+}

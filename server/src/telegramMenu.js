@@ -5,6 +5,7 @@ import { fmt, signed, sums } from './format.js';
 import { addDays, monthRange } from './time.js';
 import { listLoans, loanLines } from './loans.js';
 import { approvalFields } from './alerts.js';
+import { loanRows } from './telegramLoans.js';
 
 const CURS = ['USD', 'KHR'];
 const MAX_BACK = 36; // months reachable with "Earlier month"
@@ -104,6 +105,7 @@ export async function renderView(repo, view, now) {
   } else {
     const l = loanLines(await listLoans(repo, today), today, { all: true });
     lines = ['🤝 Loans', upTo, '', ...(l.length ? l.slice(1) : ['✅ No open loans. Nobody owes anybody.'])];
+    return { text: lines.join('\n'), reply_markup: { inline_keyboard: [...(await loanRows(repo, today)), ...keyboard(view).inline_keyboard] } };
   }
   return { text: lines.join('\n'), reply_markup: keyboard(view) };
 }
