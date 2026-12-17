@@ -803,3 +803,8 @@ pre.summary { white-space: pre-wrap; font-family: inherit; font-size: 14px; back
 .stmt-ic.in { background: var(--in-bg); color: var(--in); }
 .stmt-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .stmt-mid b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- payback QR ---------- */
+.pbqr { margin: 12px 0; }
+.pbqr-box { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 12px 0; }
+.pbqr-box img { background: #fff; border-radius: 12px; padding: 8px; image-rendering: pixelated; }

@@ -1,4 +1,5 @@
 import { markOwnTransfer } from './ownTransfer.js';
+import { matchLoanPayback } from './loans.js';
 import { dedupeKey, detectBank, normalize, parseBankAlert } from './bankAlert.js';
 import { pickCategory } from './categorize.js';
 import { cleanEntry, roundAmount, ValidationError } from './model.js';
@@ -138,6 +139,11 @@ export async function ingestAlert(repo, { text, channel, receivedAt = new Date()
   return saveAlert(repo, raw, parsed, channel, sourceBank, false);
 }
 
+// A failed match must never stop the alert from being logged.
+async function tryLoanPayback(repo, entry) {
+  try { return await matchLoanPayback(repo, entry, entry.date); } catch { return null; }
+}
+
 async function saveAlert(repo, raw, parsed, channel, sourceBank, isNotification) {
   const seen = isNotification ? await repo.alertExistsWithKey(parsed.dedupeKey) : await repo.pendingAlertWithKey(parsed.dedupeKey);
   if (seen || await repo.entryExistsWithKey(parsed.dedupeKey)) {
@@ -165,7 +171,8 @@ async function saveAlert(repo, raw, parsed, channel, sourceBank, isNotification)
     if (!entry) return { status: 'duplicate', parsed };
     const alert = await repo.createAlert({ rawText: raw, channel, status: 'logged', parsed: suggestion, entryId: entry.id, dedupeKey: parsed.dedupeKey });
     const ownTransfer = await markOwnTransfer(repo, entry);
-    return { status: 'logged', entry: ownTransfer ? await repo.getEntry(entry.id) : entry, alert, parsed, ownTransfer };
+    const loan = ownTransfer ? null : await tryLoanPayback(repo, entry);
+    return { status: 'logged', entry: ownTransfer || loan ? await repo.getEntry(entry.id) : entry, alert, parsed, ownTransfer, loan };
   }
 
   const reasons = parsed.ok ? ['Auto-logging is turned off, so every alert waits here'] : parsed.reasons;
@@ -183,5 +190,6 @@ export async function acceptAlert(repo, id, fields) {
   const entry = await repo.createEntry(fields, { source: 'bank', bank: p.bank, counterparty, ref: p.ref, dedupeKey: alert.dedupeKey ?? p.dedupeKey });
   const updated = await repo.setAlertStatus(id, entry ? 'logged' : 'duplicate', entry?.id);
   const ownTransfer = entry ? await markOwnTransfer(repo, entry) : null;
-  return { alert: updated, entry: ownTransfer ? await repo.getEntry(entry.id) : entry, ownTransfer };
+  const loan = entry && !ownTransfer ? await tryLoanPayback(repo, entry) : null;
+  return { alert: updated, entry: ownTransfer || loan ? await repo.getEntry(entry.id) : entry, ownTransfer, loan };
 }
