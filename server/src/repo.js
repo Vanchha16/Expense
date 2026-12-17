@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { isHm } from './time.js';
+import { parseKhqr } from './khqr.js';
 import { ValidationError, cleanEntry, roundAmount } from './model.js';
 import { backupCounts, makeBackup } from './backup.js';
 import { sqliteDriver } from './database-driver.js';
@@ -14,6 +15,7 @@ const SETTINGS_DEFAULTS = {
   summaryEnabled: '1',
   summaryTime: '00:00',       // 00:00 sends the report for the day that just ended
   lastSummaryDate: '',
+  bakongAccts: '{}',      // { USD: {id, acct, name, city}, KHR: {...} } learned from your own bank QR
 };
 
 const jsonRow = (rows, key) => {
@@ -84,6 +86,17 @@ export function createSqlRepo(driver, db) {
     return menus;
   }
 
+  const readAccts = (raw) => {
+    try {
+      const o = JSON.parse(raw || '{}'), out = {};
+      for (const c of ['USD', 'KHR']) {
+        const a = o[c];
+        if (a && /^(29|30)\d\d/.test(a.acct) && a.acct.length < 200) out[c] = { id: String(a.id || '').slice(0, 60), acct: a.acct, name: String(a.name || '').slice(0, 25), city: String(a.city || '').slice(0, 15) };
+      }
+      return out;
+    } catch { return {}; }
+  };
+
   async function readSettings(connection = driver) {
     const rows = await connection.query('SELECT k, v FROM settings');
     const s = { ...SETTINGS_DEFAULTS, ...Object.fromEntries(rows.map((r) => [r.k, r.v])) };
@@ -95,6 +108,7 @@ export function createSqlRepo(driver, db) {
       summaryEnabled: s.summaryEnabled === '1',
       summaryTime: isHm(s.summaryTime) ? s.summaryTime : '00:00',
       lastSummaryDate: s.lastSummaryDate,
+      bakongAccts: readAccts(s.bakongAccts),
       telegramChats: jsonRow(rows, 'telegramChats').filter((c) => /^-?\d{1,20}$/.test(String(c))).map(String), // chats added in the app, on top of TELEGRAM_CHAT_ID
       telegramRequests: jsonRow(rows, 'telegramRequests'), // unknown chats that wrote to the bot and wait to be allowed
       telegramMenus: telegramMenus(rows, s.telegramMenu), // { chatId: messageId } of the bot's menu message in each chat
@@ -114,6 +128,12 @@ export function createSqlRepo(driver, db) {
     if (patch.summaryTime !== undefined) {
       if (!isHm(patch.summaryTime)) throw new ValidationError('summaryTime must be HH:MM');
       out.summaryTime = patch.summaryTime;
+    }
+    if (patch.bakongQr !== undefined) {
+      let q;
+      try { q = parseKhqr(patch.bakongQr); } catch (e) { throw new ValidationError(e.message); }
+      const rows = await connection.query('SELECT k, v FROM settings WHERE k = ?', ['bakongAccts']);
+      out.bakongAccts = JSON.stringify({ ...readAccts(rows[0]?.v), [q.cur]: { id: q.id, acct: q.acct, name: q.name, city: q.city } });
     }
     if (patch.telegramChats !== undefined) {
       const ids = [...new Set((Array.isArray(patch.telegramChats) ? patch.telegramChats : []).map((c) => String(c).trim()))];
