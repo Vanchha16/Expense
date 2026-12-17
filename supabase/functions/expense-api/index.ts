@@ -18,6 +18,8 @@ if (!dbUrl || appToken.length < 12 || cronSecret.length < 24) {
   throw new Error('The Expense database, access code, and cron secret must be configured.');
 }
 
+// The region of the Expense database (Supabase project Expense).
+const HOME_REGION = 'ap-southeast-1';
 const tz = Deno.env.get('APP_TZ') || 'Asia/Phnom_Penh';
 const telegram = {
   token: Deno.env.get('TELEGRAM_BOT_TOKEN') || '',
@@ -200,6 +202,25 @@ Deno.serve(async (request) => {
   const path = routePath(url.pathname);
   if (path === '/internal/tick' && (request.method !== 'POST' || !sameSecret(request.headers.get('x-expense-cron-secret'), cronSecret))) {
     return json({ error: 'Not found' }, 404);
+  }
+
+  // Telegram calls from abroad, so Supabase may start this function far from the database (3-4 s per
+  // request instead of 0.5 s). Hand those calls to the copy that runs next to the database.
+  if (path === '/telegram/webhook' && request.method === 'POST' && supabaseUrl
+    && !url.searchParams.has('forceFunctionRegion') && Deno.env.get('SB_REGION') !== HOME_REGION) {
+    try {
+      const headers = new Headers();
+      for (const name of ['content-type', 'x-telegram-bot-api-secret-token']) {
+        const value = request.headers.get(name);
+        if (value) headers.set(name, value);
+      }
+      const relayed = await fetch(`${supabaseUrl}/functions/v1/expense-api/telegram/webhook?forceFunctionRegion=${HOME_REGION}`, {
+        method: 'POST', headers, body: await request.arrayBuffer(), signal: AbortSignal.timeout(25000),
+      });
+      return new Response(relayed.body, { status: relayed.status, headers: { 'Cache-Control': 'no-store' } });
+    } catch {
+      // Fall through and handle the update here, slower but never lost.
+    }
   }
 
   const sql = postgres(dbUrl, { max: 1, prepare: false, ssl: 'require', connect_timeout: 8 });
