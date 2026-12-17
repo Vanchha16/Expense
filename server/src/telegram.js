@@ -189,9 +189,7 @@ export class TelegramBot {
     }
     const doc = msg.document;
     if (doc && (doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name || ''))) return this.handlePdf(msg, chatId);
-    if (msg.photo || doc?.mime_type?.startsWith('image/')) {
-      return this.send('I can\'t read pictures yet. In your bank app tap Share and send the receipt as a PDF, or forward the alert message.', chatId);
-    }
+    if (msg.photo || doc?.mime_type?.startsWith('image/')) return this.handleImage(msg, chatId);
     if (!text) return;
 
     const cmd = commandOf(text);
@@ -406,15 +404,49 @@ export class TelegramBot {
   }
 
 
+
+  /** A picture: if it shows your bank QR, learn your receiving account from it and keep the picture to show borrowers. */
+  async handleImage(msg, chatId) {
+    const cant = () => this.send('I can\'t read pictures yet. Send your own bank QR picture to set up paybacks. For a receipt, tap Share in your bank app and send it as a PDF, or forward the alert message.', chatId);
+    const fileId = msg.photo ? msg.photo.at(-1)?.file_id : msg.document?.file_id;
+    if (!fileId) return cant();
+    let qrText = null;
+    try {
+      const file = await this.api('getFile', { file_id: fileId });
+      const res = await this.fetch(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`, { signal: this.abort?.signal });
+      if (!res.ok) throw new Error(`download failed (${res.status})`);
+      const { decodeQrFromImage } = await import('./qrImage.js'); // loaded only when a picture arrives
+      qrText = await decodeQrFromImage(await res.arrayBuffer());
+    } catch (e) {
+      this.log.error('Telegram picture:', e.message);
+      return cant();
+    }
+    if (!qrText) return cant();
+    let q;
+    try { q = parseKhqr(qrText); } catch { return this.send('I found a QR, but it is not a bank KHQR code. Send a clear picture of your own Wing, ABA or ACLEDA receive QR.', chatId); }
+    // Only a compressed photo can be shown again later; a file sent as a document is read but not kept.
+    await this.repo.updateSettings({ bakongQr: qrText, bakongPhoto: msg.photo ? fileId : '' });
+    const money = q.cur === 'KHR' ? 'riel' : 'USD';
+    return this.send(`✅ Saved your ${money} QR: ${q.name || q.id}.\nOpen 🤝 Loans and tap the name of someone who owes you to show it.${q.hasAmount ? '\n⚠️ This QR has a fixed amount in it, so I will rebuild one without an amount.' : ''}`, chatId);
+  }
+
   /** Your own static QR (no amount) for someone who owes you: they scan it and type what they pay. */
   async paybackQr(chatId, loan, mine, tappedId, qrCur = loan.cur) {
-    const text = mine.qr || staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: loan.cur });
-    const { default: QRCode } = await import('qrcode'); // loaded only when a QR is asked for
-    const png = await QRCode.toBuffer(text, { margin: 2, width: 512, errorCorrectionLevel: 'M' });
-    await this.sendPhoto(chatId, png,
-      `📲 ${loan.person} owes you ${fmt(loan.left, loan.cur)}\nThey scan this QR and type the amount they pay. When your bank alert arrives I record it and show what is left.`
-        + (qrCur !== loan.cur ? `\n\n⚠️ This QR receives ${qrCur === 'KHR' ? 'riel' : 'USD'}, but the loan is in ${loan.cur === 'KHR' ? 'riel' : 'USD'}. They will pay in ${qrCur === 'KHR' ? 'riel' : 'USD'}, so tell them how much, and record it by hand.` : ''),
-      { reply_markup: { inline_keyboard: [[{ text: '💵 Record it by hand', callback_data: `l:rec:${loan.id}` }], [{ text: '‹ Loans', callback_data: 'v:loans' }]] } });
+    const name = (c) => (c === 'KHR' ? 'riel' : 'USD');
+    const caption = `📲 ${loan.person} owes you ${fmt(loan.left, loan.cur)}\nThey scan this QR and type the amount they pay. When your bank alert arrives I record it and show what is left.`
+      + (qrCur !== loan.cur ? `\n\n⚠️ This QR receives ${name(qrCur)}, but the loan is in ${name(loan.cur)}. They will pay in ${name(qrCur)}, so tell them how much, and record it by hand.` : '');
+    const reply_markup = { inline_keyboard: [[{ text: '💵 Record it by hand', callback_data: `l:rec:${loan.id}` }], [{ text: '‹ Loans', callback_data: 'v:loans' }]] };
+    let shown = false;
+    if (mine.photo) {
+      // Your own picture of the QR (the one you sent), exactly as your bank made it.
+      shown = await this.api('sendPhoto', { chat_id: chatId, photo: mine.photo, caption, reply_markup }).then(() => true, () => false);
+    }
+    if (!shown) {
+      const text = mine.qr || staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: qrCur });
+      const { default: QRCode } = await import('qrcode'); // loaded only when a QR is asked for
+      const png = await QRCode.toBuffer(text, { margin: 2, width: 512, errorCorrectionLevel: 'M' });
+      await this.sendPhoto(chatId, png, caption, { reply_markup });
+    }
     await this.repo.setTelegramAsk(chatId, null);
     if (tappedId) await this.api('deleteMessage', { chat_id: chatId, message_id: tappedId }).catch(() => {});
   }
