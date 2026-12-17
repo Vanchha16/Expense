@@ -19,7 +19,7 @@ export function PaybackQr({ loan, amount, setAmount }) {
   const [left, setLeft] = useState(0);
   const [err, setErr] = useState('');
 
-  const mine = accts[loan.cur];
+  const mine = accts[loan.cur] || Object.values(accts)[0]; // one bank QR receives both currencies
   const ready = !!mine && !editing;
   const num = Number(String(amount).replace(/[,\s$៛]/g, ''));
   const make = async () => {
@@ -43,7 +43,6 @@ export function PaybackQr({ loan, amount, setAmount }) {
     e.preventDefault();
     try {
       const q = parseKhqr(paste);
-      if (q.cur !== loan.cur) throw new Error(`That QR is for ${q.cur === 'KHR' ? 'riel' : 'USD'}. This loan is in ${loan.cur === 'KHR' ? 'riel' : 'USD'}, so scan your ${loan.cur === 'KHR' ? 'riel' : 'USD'} QR.`);
       const next = { ...accts, [q.cur]: { id: q.id, acct: q.acct, name: q.name, city: q.city } };
       writeAccts(next); setAccts(next); setPaste(''); setEditing(false); setErr('');
     } catch (x) { setErr(x.message); }
@@ -56,7 +55,7 @@ export function PaybackQr({ loan, amount, setAmount }) {
       <h3 style={{ marginTop: 0 }}>Payback QR for {loan.person}</h3>
       {!ready ? (
         <form onSubmit={save} noValidate>
-          <label className="f" htmlFor="bk-qr" style={{ marginTop: 0 }}>Your own {loan.cur === 'KHR' ? 'riel' : 'USD'} bank QR</label>
+          <label className="f" htmlFor="bk-qr" style={{ marginTop: 0 }}>Your own bank QR</label>
           <textarea id="bk-qr" className="input" rows={4} placeholder="Paste the text of your QR" autoCapitalize="none" spellCheck={false} value={paste} onChange={(e) => setPaste(e.target.value)} />
           <p className="muted small">Open your Wing, ABA or ACLEDA app, show your own receive QR, scan it with any QR scanner app, and paste the text here. I copy your account from it. It stays on this device.</p>
           <p className="err" role="alert">{err}</p>

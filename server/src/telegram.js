@@ -392,8 +392,8 @@ export class TelegramBot {
     const s = await this.repo.getSettings();
     const loan = withStatus(await this.repo.getLoan(loanId), localNow(this.tz).date);
     if (!loan || loan.settled || loan.dir !== 'lent') return this.send('That loan is already paid back.', chatId);
-    const mine = s.bakongAccts[loan.cur];
-    if (!mine) return this.send(`I don't have your ${loan.cur === 'KHR' ? 'riel' : 'USD'} account yet. Scan your ${loan.cur === 'KHR' ? 'riel' : 'USD'} bank QR with any QR scanner and send me: /bakong <the text it shows>`, chatId);
+    const mine = s.bakongAccts[loan.cur] || Object.values(s.bakongAccts)[0]; // one bank QR receives both currencies
+    if (!mine) return this.send('I don\'t have your QR yet. Send me a picture of your own bank QR, or /bakong <the text it shows>', chatId);
     const ask = amount ?? loan.left;
     if (!(ask > 0) || ask > loan.left + 0.005) return this.send(`Only ${fmt(loan.left, loan.cur)} is left to pay back.`, chatId);
     const bill = `LN${loan.id.replace(/-/g, '').slice(0, 8)}${loan.payments.length}`;
@@ -431,10 +431,8 @@ export class TelegramBot {
   }
 
   /** Your own static QR (no amount) for someone who owes you: they scan it and type what they pay. */
-  async paybackQr(chatId, loan, mine, tappedId, qrCur = loan.cur) {
-    const name = (c) => (c === 'KHR' ? 'riel' : 'USD');
-    const caption = `📲 ${loan.person} owes you ${fmt(loan.left, loan.cur)}\nThey scan this QR and type the amount they pay. When your bank alert arrives I record it and show what is left.`
-      + (qrCur !== loan.cur ? `\n\n⚠️ This QR receives ${name(qrCur)}, but the loan is in ${name(loan.cur)}. They will pay in ${name(qrCur)}, so tell them how much, and record it by hand.` : '');
+  async paybackQr(chatId, loan, mine, tappedId) {
+    const caption = `📲 ${loan.person} owes you ${fmt(loan.left, loan.cur)}\nThey scan this QR and type the amount they pay (${loan.cur === 'KHR' ? 'riel' : 'USD'}). When your bank alert arrives I record it and show what is left.`;
     const reply_markup = { inline_keyboard: [[{ text: '💵 Record it by hand', callback_data: `l:rec:${loan.id}` }], [{ text: '‹ Loans', callback_data: 'v:loans' }]] };
     let shown = false;
     if (mine.photo) {
@@ -442,7 +440,7 @@ export class TelegramBot {
       shown = await this.api('sendPhoto', { chat_id: chatId, photo: mine.photo, caption, reply_markup }).then(() => true, () => false);
     }
     if (!shown) {
-      const text = mine.qr || staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: qrCur });
+      const text = mine.qr || staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: loan.cur });
       const { default: QRCode } = await import('qrcode'); // loaded only when a QR is asked for
       const png = await QRCode.toBuffer(text, { margin: 2, width: 512, errorCorrectionLevel: 'M' });
       await this.sendPhoto(chatId, png, caption, { reply_markup });
@@ -498,10 +496,10 @@ export class TelegramBot {
       // Tapping the name of someone who owes you shows your QR, so they can scan it and pay any amount.
       const loan = withStatus(await this.repo.getLoan(a), today);
       if (loan && !loan.settled && loan.dir === 'lent') {
-        // Your QR for the loan's currency if you saved one; otherwise any QR you saved (the caption then says which currency it pays in).
+        // Your bank QR receives both currencies, so any saved QR works for any loan.
         const accts = (await this.repo.getSettings()).bakongAccts;
         const mineCur = accts[loan.cur] ? loan.cur : Object.keys(accts)[0];
-        if (mineCur) return this.paybackQr(chatId, loan, accts[mineCur], msgId, mineCur);
+        if (mineCur) return this.paybackQr(chatId, loan, accts[mineCur], msgId);
         await this.send("I don't have your QR yet, so there is no QR to show.\nScan your own bank QR with any QR scanner and send me: /bakong <the text it shows>", chatId);
       }
     }

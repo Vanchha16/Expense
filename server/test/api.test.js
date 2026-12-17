@@ -1002,10 +1002,12 @@ test('telegram: /bakong learns the account from your own QR and /qr sends a payb
   await say('/qr Qrtest 99999999');
   assert.match(sent.at(-1).text, /is left to pay back/);
   assert.equal(photos.length, before + 1);
-  // A USD loan needs a USD account, which has not been shared yet.
+  // One bank QR receives both currencies: the riel QR also serves a USD loan (an exact-amount QR in USD).
   await call('POST', '/api/loans', { person: 'Usdtest', dir: 'lent', amount: 5, cur: 'USD', date: addDays(today, -1) });
+  const beforeUsd = photos.length;
   await say('/qr Usdtest');
-  assert.match(sent.at(-1).text, /USD account yet/);
+  assert.equal(photos.length, beforeUsd + 1);
+  assert.match(photos.at(-1).caption, /Usdtest pays \$5\.00/);
 });
 
 test('Telegram loans: tapping I lent sends a fresh screen, deletes the tapped one and remembers the new message for the answer', async () => {
@@ -1027,14 +1029,15 @@ test('telegram: tapping the name of someone who owes you shows your QR; unmatche
   const today = localNow(TZ).date;
   const L = (await call('POST', '/api/loans', { person: 'Ahtest', dir: 'lent', amount: 15, cur: 'USD', date: addDays(today, -1) })).body;
 
-  // Only a riel QR saved: it is still shown for a USD loan, with a warning that it pays in riel.
+  // Only a riel QR saved: it is still shown for a USD loan.
   const kbody = '000201010211' + '3042' + '0014wing_khqr@wing' + '0109100000003' + '0207WINGPAY' + '5204599953031165802KH5911TEST PERSON6010Phnom Penh' + '6304';
   await say(`/bakong ${kbody + crc16(kbody)}`);
   const photosBefore = photos.length;
   calls = []; sent = [];
   await tapMsg(`l:pay:${L.id}`);
   assert.equal(photos.length, photosBefore + 1);
-  assert.match(photos.at(-1).caption, /This QR receives riel, but the loan is in USD/);
+  assert.match(photos.at(-1).caption, /Ahtest owes you \$15\.00/); // no currency warning: one QR serves both
+  assert.doesNotMatch(photos.at(-1).caption, /This QR receives/);
 
   // Save a USD QR (a made-up Wing-style static QR), then tap the name again.
   const body = '000201010211' + '3042' + '0014wing_khqr@wing' + '0109100000002' + '0207WINGPAY' + '5204599953038405802KH5911TEST PERSON6010Phnom Penh' + '6304';
