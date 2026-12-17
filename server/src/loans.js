@@ -127,12 +127,18 @@ export async function updateLoan(repo, id, input, today) {
   return withStatus(await repo.getLoan(id), today);
 }
 
+/** Lets the Telegram bot take down the payback QR it showed for a loan once that loan gets a payment. */
+async function afterPayment(repo, loanId) {
+  try { await repo.onLoanPaid?.(loanId); } catch { /* an old QR left in the chat is not worth failing a payment */ }
+}
+
 export async function deleteLoan(repo, id) {
   const old = await repo.getLoan(id);
   if (!old) return false;
   const entryIds = [old.entryId, ...old.payments.map((p) => p.entryId)];
   const gone = await repo.deleteLoan(id);
   for (const eid of entryIds) await releaseEntry(repo, eid);
+  if (gone) await afterPayment(repo, id);
   return gone;
 }
 
@@ -150,6 +156,7 @@ export async function addPayment(repo, loanId, input, today) {
     entryId = await logLoanMoney(repo, { type: loan.dir === 'lent' ? 'in' : 'out', amount, cur: loan.cur, date }, note || backNote(loan), loan.person);
   }
   await repo.insertLoanPayment(loanId, { id: uuid(), date, amount, note, entryId });
+  await afterPayment(repo, loanId);
   return withStatus(await repo.getLoan(loanId), today);
 }
 
@@ -216,6 +223,7 @@ export async function recordPayback(repo, loan, entry, today, note = 'Matched fr
   if (entry.cur !== loan.cur) note = `${note} (${fmt(entry.amount, entry.cur)} at ${rate.toLocaleString('en-US')} riel per $1)`;
   await repo.insertLoanPayment(loan.id, { id: uuid(), date: entry.date, amount, note, entryId: entry.id });
   await repo.updateEntry(entry.id, { cat: 'Loan' });
+  await afterPayment(repo, loan.id);
   return { ...withStatus(await repo.getLoan(loan.id), today), paidNow: amount };
 }
 

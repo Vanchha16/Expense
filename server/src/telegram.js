@@ -412,7 +412,31 @@ export class TelegramBot {
     const khqr = buildKhqr({ acct: mine.acct, name: mine.name, city: mine.city, amount: ask, cur: loan.cur, bill });
     const { default: QRCode } = await import('qrcode'); // loaded only when a QR is asked for
     const png = await QRCode.toBuffer(khqr, { margin: 2, width: 512, errorCorrectionLevel: 'M' });
-    await this.sendPhoto(chatId, png, `📲 ${loan.person} pays ${fmt(ask, loan.cur)}\nScan with any Bakong banking app. Valid for 10 minutes.`);
+    const sent = await this.sendPhoto(chatId, png, `📲 ${loan.person} pays ${fmt(ask, loan.cur)}\nScan with any Bakong banking app. Valid for 10 minutes.`);
+    await this.rememberPaybackQr(loan.id, chatId, sent?.message_id);
+  }
+
+  /** Payback QR pictures still in the chat, per loan: { loanId: [{ chat, msg }] }. */
+  async paybackQrs() {
+    try { return JSON.parse((await this.repo.getNote('paybackQrs')) || '{}') || {}; } catch { return {}; }
+  }
+
+  async rememberPaybackQr(loanId, chatId, messageId) {
+    if (!messageId || !this.repo.setNote) return;
+    const all = await this.paybackQrs();
+    all[loanId] = [...(all[loanId] || []), { chat: String(chatId), msg: messageId }].slice(-5);
+    await this.repo.setNote('paybackQrs', JSON.stringify(all));
+  }
+
+  /** After a payment on a loan: delete the QR pictures shown for it. They show an old amount, and a paid loan needs none. */
+  async clearPaybackQr(loanId) {
+    if (!this.repo.getNote) return;
+    const all = await this.paybackQrs();
+    const shown = all[loanId];
+    if (!shown?.length) return;
+    delete all[loanId];
+    await this.repo.setNote('paybackQrs', JSON.stringify(all));
+    for (const m of shown) await this.api('deleteMessage', { chat_id: m.chat, message_id: m.msg }).catch(() => {});
   }
 
 
@@ -449,22 +473,22 @@ export class TelegramBot {
     // A QR cannot carry text, so draw a card: amount, name, dates and your QR (a fixed-amount QR is rebuilt without its amount).
     let text = mine.qr;
     try { if (!text || parseKhqr(text).hasAmount) text = staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: loan.cur }); } catch { text = staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: loan.cur }); }
-    let shown = false;
+    let shown = null;
     try {
       const { renderPaybackCard } = await import('./paybackCard.js'); // loaded only when a card is asked for
       const png = await renderPaybackCard({ loan, qrText: text, payTo: mine.name, today });
-      await this.sendPhoto(chatId, png, caption, { reply_markup });
-      shown = true;
+      shown = await this.sendPhoto(chatId, png, caption, { reply_markup });
     } catch (e) { console.error('payback card failed', e?.message || e); }
     if (!shown && mine.photo) {
       // Fall back to your own picture of the QR, exactly as your bank made it.
-      shown = await this.api('sendPhoto', { chat_id: chatId, photo: mine.photo, caption, reply_markup }).then(() => true, () => false);
+      shown = await this.api('sendPhoto', { chat_id: chatId, photo: mine.photo, caption, reply_markup }).catch(() => null);
     }
     if (!shown) {
       const { default: QRCode } = await import('qrcode');
       const png = await QRCode.toBuffer(text, { margin: 2, width: 512, errorCorrectionLevel: 'M' });
-      await this.sendPhoto(chatId, png, caption, { reply_markup });
+      shown = await this.sendPhoto(chatId, png, caption, { reply_markup });
     }
+    await this.rememberPaybackQr(loan.id, chatId, shown?.message_id);
     await this.repo.setTelegramAsk(chatId, null);
     if (tappedId) await this.api('deleteMessage', { chat_id: chatId, message_id: tappedId }).catch(() => {});
   }
