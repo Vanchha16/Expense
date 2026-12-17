@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { isHm } from './time.js';
+import { isBakongId } from './khqr.js';
 import { ValidationError, cleanEntry, roundAmount } from './model.js';
 import { backupCounts, makeBackup } from './backup.js';
 import { sqliteDriver } from './database-driver.js';
@@ -14,6 +15,8 @@ const SETTINGS_DEFAULTS = {
   summaryEnabled: '1',
   summaryTime: '00:00',       // 00:00 sends the report for the day that just ended
   lastSummaryDate: '',
+  bakongId: '',            // where paybacks are received (name@bank), used for the Telegram /qr code
+  bakongName: '',
 };
 
 const jsonRow = (rows, key) => {
@@ -95,6 +98,8 @@ export function createSqlRepo(driver, db) {
       summaryEnabled: s.summaryEnabled === '1',
       summaryTime: isHm(s.summaryTime) ? s.summaryTime : '00:00',
       lastSummaryDate: s.lastSummaryDate,
+      bakongId: isBakongId(s.bakongId) ? s.bakongId : '',
+      bakongName: String(s.bakongName || '').slice(0, 25),
       telegramChats: jsonRow(rows, 'telegramChats').filter((c) => /^-?\d{1,20}$/.test(String(c))).map(String), // chats added in the app, on top of TELEGRAM_CHAT_ID
       telegramRequests: jsonRow(rows, 'telegramRequests'), // unknown chats that wrote to the bot and wait to be allowed
       telegramMenus: telegramMenus(rows, s.telegramMenu), // { chatId: messageId } of the bot's menu message in each chat
@@ -115,6 +120,12 @@ export function createSqlRepo(driver, db) {
       if (!isHm(patch.summaryTime)) throw new ValidationError('summaryTime must be HH:MM');
       out.summaryTime = patch.summaryTime;
     }
+    if (patch.bakongId !== undefined) {
+      const id = String(patch.bakongId).trim();
+      if (id && !isBakongId(id)) throw new ValidationError('A Bakong account ID looks like name@wing');
+      out.bakongId = id.toLowerCase();
+    }
+    if (patch.bakongName !== undefined) out.bakongName = String(patch.bakongName).replace(/[^\x20-\x7e]/g, '').trim().slice(0, 25);
     if (patch.telegramChats !== undefined) {
       const ids = [...new Set((Array.isArray(patch.telegramChats) ? patch.telegramChats : []).map((c) => String(c).trim()))];
       if (ids.some((c) => !/^-?\d{1,20}$/.test(c))) throw new ValidationError('A Telegram chat id is a number, like 123456789');

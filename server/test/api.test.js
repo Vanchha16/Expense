@@ -14,12 +14,14 @@ const TOKEN = 'test-access-code-123';
 let db, repo, server, base, sent, calls = [], bot, nextId = 100, editError = null;
 
 const fakeFiles = {};
+const photos = [];
 const fakeFetch = async (url, init = {}) => {
   const method = url.split('/').pop();
   if (url.includes('/file/bot')) {
     const bytes = fakeFiles[method];
     return { ok: !!bytes, status: bytes ? 200 : 404, arrayBuffer: async () => bytes.slice(0) };
   }
+  if (init.body instanceof FormData) { photos.push({ method, chat: init.body.get('chat_id'), caption: init.body.get('caption'), file: init.body.get('photo') }); return { json: async () => ({ ok: true, result: { message_id: ++nextId } }) }; }
   const body = JSON.parse(init.body);
   if (method === 'getFile') return { json: async () => ({ ok: true, result: { file_path: body.file_id } }) };
   calls.push({ method, body });
@@ -964,4 +966,30 @@ test('loans: an incoming bank alert from the borrower is matched as a payback', 
   const after = (await call('GET', `/api/loans/${L.id}`)).body;
   assert.deepEqual([after.settled, after.paid, after.payments.length], [true, 12.34, 1]);
   assert.equal(after.payments[0].entryId, r.body.entry.id);
+});
+
+test('telegram: /bakong saves the receiving account and /qr sends a payback QR photo', async () => {
+  let id = 9000;
+  const say = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
+  const today = localNow(TZ).date;
+  await say('/qr');
+  assert.ok(sent.at(-1).text.length > 0); // either "nobody owes you" or "first tell me where to receive"
+  await call('POST', '/api/loans', { person: 'Qrtest', dir: 'lent', amount: 12.34, cur: 'USD', date: addDays(today, -2) });
+  await say('/qr Qrtest');
+  assert.match(sent.at(-1).text, /\/bakong/); // no account yet
+  await say('/bakong nonsense Me');
+  assert.match(sent.at(-1).text, /does not look like/);
+  await say('/bakong Tester@wing Test Person');
+  assert.match(sent.at(-1).text, /Saved/);
+  assert.equal((await call('GET', '/api/settings')).body.bakongId, 'tester@wing');
+  const before = photos.length;
+  await say('/qr Qrtest 5');
+  const p = photos.at(-1);
+  assert.equal(photos.length, before + 1);
+  assert.match(p.caption, /Qrtest pays \$5\.00/);
+  const bytes = new Uint8Array(await p.file.arrayBuffer());
+  assert.deepEqual([...bytes.slice(1, 4)], [80, 78, 71]); // a PNG
+  await say('/qr Qrtest 99');
+  assert.match(sent.at(-1).text, /Only \$12\.34 is left/);
+  assert.equal(photos.length, before + 1);
 });

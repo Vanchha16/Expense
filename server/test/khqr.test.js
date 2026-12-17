@@ -21,3 +21,9 @@ test('riel amounts have no decimals; bad input is rejected', () => {
   assert.throws(() => buildKhqr({ accountId: 'a1@wing', name: 'A', amount: 0 }));
   assert.equal(isBakongId('name@wing'), true);
 });
+
+import { buildKhqr as serverBuild } from '../src/khqr.js';
+test('the server copy of the KHQR builder matches the web one', () => {
+  const o = { accountId: 'a1@wing', name: 'Test', amount: 3.5, cur: 'USD', bill: 'LN1', now: 1765900000000 };
+  assert.equal(serverBuild(o), buildKhqr(o));
+});

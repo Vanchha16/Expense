@@ -8,7 +8,8 @@ import { readBankPdf, withFileRef, MAX_PDF_BYTES } from './receipt.js';
 import { parseQuickAdd, quickCategory } from './quickAdd.js';
 import { parseLoanText, parseAmountOnly, parseNameAmount } from './loanChat.js';
 import { renderLoanScreen, AMOUNTS, DIR } from './telegramLoans.js';
-import { createLoan, addPayment, deleteLoan, deletePayment, listLoans } from './loans.js';
+import { createLoan, addPayment, deleteLoan, deletePayment, listLoans, withStatus } from './loans.js';
+import { buildKhqr, isBakongId } from './khqr.js';
 import { ValidationError } from './model.js';
 import { localNow } from './time.js';
 import { fmt, signed, catLabel } from './format.js';
@@ -16,6 +17,7 @@ import { fmt, signed, catLabel } from './format.js';
 const HELP = [
   'Type a payment to add it: "2.5 coffee", "15000 lunch" (riel), "+300 salary" (money in).',
   'Loans: tap 🤝 Loans, then ➕ I lent, ➕ I borrowed, or a name to record a pay-back. Typing works too: "lent Sok 20", "borrowed Dara 50", "Sok returned 10", "repaid Dara 20".',
+  'Payback QR: set your receiving account once with "/bakong yourname@wing Your Name", then send /qr (or "/qr Sok 5") to get a QR to forward to the person who owes you.',
   'Forward your bank alerts, or share a receipt PDF from your bank app, and I will log them.',
   'Anything I cannot read waits in Review in the app.',
   '',
@@ -31,6 +33,7 @@ const MENU = [
   { command: 'month', description: 'This month so far' },
   { command: 'review', description: 'Alerts waiting for review' },
   { command: 'loans', description: 'Who owes who' },
+  { command: 'qr', description: 'Payback QR for someone who owes you' },
   { command: 'help', description: 'What I can do' },
 ];
 // Which menu view each typed command opens.
@@ -142,6 +145,7 @@ export class TelegramBot {
     await this.api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
     if (!this.chatIds.includes(chatId) || !q.message) return;
     if (String(q.data).startsWith('l:')) return this.loanButton(q, chatId);
+    if (String(q.data).startsWith('q:')) return this.qrSend(chatId, String(q.data).slice(2));
     if (!String(q.data).startsWith('u')) await this.repo.setTelegramAsk(chatId, null);
     if (/^u[lp]:/.test(String(q.data))) return this.undoLoan(chatId, q.message.message_id, String(q.data));
     if (String(q.data).startsWith('u:')) return this.undoQuickAdd(chatId, q.message.message_id, String(q.data).slice(2));
@@ -199,6 +203,10 @@ export class TelegramBot {
       await this.api('setMyCommands', { commands: MENU }).catch((e) => this.log.error('Telegram menu:', e.message));
     }
     // A tap on the old keyboard's Help also takes that keyboard away.
+    if (cmd === 'qr' || cmd === 'bakong') {
+      await this.repo.setTelegramAsk(chatId, null);
+      return this.qrCommand(cmd, text, chatId);
+    }
     if (cmd === 'help') return this.send(HELP, chatId, text.startsWith('/') ? {} : { reply_markup: { remove_keyboard: true } });
     if (cmd) {
       await this.repo.setTelegramAsk(chatId, null);
@@ -331,6 +339,69 @@ export class TelegramBot {
       if (e instanceof ValidationError) return send(`I couldn't save that: ${e.message}`);
       throw e;
     }
+  }
+
+
+  /** Sends a photo (a PNG buffer) with a caption. Telegram needs a multipart upload for this. */
+  async sendPhoto(chatId, png, caption) {
+    const form = new FormData();
+    form.set('chat_id', String(chatId));
+    form.set('caption', caption);
+    form.set('photo', new Blob([png], { type: 'image/png' }), 'payback-qr.png');
+    const res = await this.fetch(`https://api.telegram.org/bot${this.token}/sendPhoto`, { method: 'POST', body: form, signal: this.abort?.signal });
+    const data = await res.json().catch(() => ({}));
+    if (!data.ok) throw new Error(`Telegram sendPhoto failed: ${data.description || res.status}`);
+    return data.result;
+  }
+
+  /** /bakong sets where paybacks arrive; /qr sends a payback QR for a loan you lent. */
+  async qrCommand(cmd, text, chatId) {
+    const args = text.replace(/^\/\w+(@\w+)?/, '').trim();
+    if (cmd === 'bakong') {
+      const m = args.match(/^(\S+)\s+(.+)$/);
+      if (!m) {
+        const s = await this.repo.getSettings();
+        return this.send(s.bakongId
+          ? `Paybacks go to ${s.bakongId} (${s.bakongName || 'no name'}).\nChange it: /bakong yourname@wing Your Name`
+          : 'Set where paybacks arrive: /bakong yourname@wing Your Name\nUse your Bakong account ID, never a password.', chatId);
+      }
+      if (!isBakongId(m[1])) return this.send('That does not look like a Bakong account ID. It is written like yourname@wing.', chatId);
+      await this.repo.updateSettings({ bakongId: m[1], bakongName: m[2] });
+      return this.send(`✅ Saved. Paybacks go to ${m[1].toLowerCase()}. Now send /qr.`, chatId);
+    }
+
+    const s = await this.repo.getSettings();
+    if (!s.bakongId || !s.bakongName) return this.send('First tell me where to receive money: /bakong yourname@wing Your Name', chatId);
+    const today = localNow(this.tz).date;
+    let open = (await listLoans(this.repo, today)).filter((l) => !l.settled && l.dir === 'lent');
+    if (!open.length) return this.send('Nobody owes you money right now.', chatId);
+
+    // "/qr Sok 5": the last number is an optional amount, the rest is the name.
+    const am = args.match(/^(.*?)\s*(\d+(?:[.,]\d+)?)$/);
+    const amount = am ? Number(am[2].replace(',', '.')) : null;
+    const name = (am ? am[1] : args).trim().toLowerCase();
+    if (name) open = open.filter((l) => l.person.toLowerCase().includes(name));
+    if (!open.length) return this.send(`I can't find an open loan for "${name}". Send /loans to see them.`, chatId);
+    if (open.length > 1) {
+      return this.send('Who should pay you back?', chatId, {
+        reply_markup: { inline_keyboard: open.slice(0, 10).map((l) => [{ text: `${l.person} · ${fmt(l.left, l.cur)}`, callback_data: `q:${l.id}` }]) },
+      });
+    }
+    return this.qrSend(chatId, open[0].id, amount);
+  }
+
+  async qrSend(chatId, loanId, amount = null) {
+    const s = await this.repo.getSettings();
+    const loan = withStatus(await this.repo.getLoan(loanId), localNow(this.tz).date);
+    if (!loan || loan.settled || loan.dir !== 'lent') return this.send('That loan is already paid back.', chatId);
+    if (!s.bakongId || !s.bakongName) return this.send('First tell me where to receive money: /bakong yourname@wing Your Name', chatId);
+    const ask = amount ?? loan.left;
+    if (!(ask > 0) || ask > loan.left + 0.005) return this.send(`Only ${fmt(loan.left, loan.cur)} is left to pay back.`, chatId);
+    const bill = `LN${loan.id.replace(/-/g, '').slice(0, 8)}${loan.payments.length}`;
+    const khqr = buildKhqr({ accountId: s.bakongId, name: s.bakongName, amount: ask, cur: loan.cur, bill });
+    const { default: QRCode } = await import('qrcode'); // loaded only when a QR is asked for
+    const png = await QRCode.toBuffer(khqr, { margin: 2, width: 512, errorCorrectionLevel: 'M' });
+    await this.sendPhoto(chatId, png, `📲 ${loan.person} pays ${fmt(ask, loan.cur)}\nScan with any Bakong banking app. Valid for 10 minutes.`);
   }
 
   /** Taps on the loan screens: pick a name, an amount, or how much was paid back. */

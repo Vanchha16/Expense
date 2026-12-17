@@ -1,6 +1,7 @@
 {
   "imports": {
     "express": "npm:express@4.22.3",
-    "unpdf": "npm:unpdf@3.1.0"
+    "unpdf": "npm:unpdf@3.1.0",
+    "qrcode": "npm:qrcode@1.5.4"
   }
 }
