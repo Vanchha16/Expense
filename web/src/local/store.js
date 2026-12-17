@@ -195,6 +195,14 @@ export function createStore() {
       const n = l.payments.length; l.payments = l.payments.filter((p) => p.id !== id);
       persist('loan', l, loanId); return l.payments.length < n;
     },
+    async relinkLoanEntry(fromId, toId) {
+      for (const l of S.loans.values()) {
+        let changed = false;
+        if (l.entryId === fromId) { l.entryId = toId; changed = true; }
+        for (const p of l.payments) if (p.entryId === fromId) { p.entryId = toId; changed = true; }
+        if (changed) persist('loan', l, l.id);
+      }
+    },
     async loanForEntry(entryId) {
       for (const l of S.loans.values()) if (l.entryId === entryId || l.payments.some((p) => p.entryId === entryId)) return { id: l.id, person: l.person, dir: l.dir };
       return null;

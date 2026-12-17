@@ -1,5 +1,5 @@
 import { markOwnTransfer } from './ownTransfer.js';
-import { matchLoanPayback, openLentLoans } from './loans.js';
+import { absorbHandTwin, convert, matchLoanPayback, openLentLoans } from './loans.js';
 import { dedupeKey, detectBank, normalize, parseBankAlert } from './bankAlert.js';
 import { pickCategory } from './categorize.js';
 import { cleanEntry, roundAmount, ValidationError } from './model.js';
@@ -144,8 +144,19 @@ async function tryLoanPayback(repo, entry) {
   try { return await matchLoanPayback(repo, entry, entry.date); } catch { return null; }
 }
 
+// The same money logged by hand first: the loan takes the bank's entry instead of counting it twice.
+async function tryHandTwin(repo, entry) {
+  try { return await absorbHandTwin(repo, entry, entry.date); } catch { return null; }
+}
+
+// Who this money in could be from: open loans in its currency first, then (with your rate) the other currency.
 async function tryLoanOptions(repo, entry) {
-  try { return (await openLentLoans(repo, entry.cur, entry.date)).slice(0, 4).map((l) => ({ id: l.id, person: l.person, left: l.left })); } catch { return []; }
+  try {
+    const { rate } = await repo.getSettings();
+    const open = (await openLentLoans(repo, null, entry.date)).filter((l) => l.cur === entry.cur || convert(1, entry.cur, l.cur, rate) != null);
+    open.sort((a, b) => (a.cur !== entry.cur) - (b.cur !== entry.cur));
+    return open.slice(0, 4).map((l) => ({ id: l.id, person: l.person, left: l.left, cur: l.cur }));
+  } catch { return []; }
 }
 
 async function saveAlert(repo, raw, parsed, channel, sourceBank, isNotification) {
@@ -175,10 +186,12 @@ async function saveAlert(repo, raw, parsed, channel, sourceBank, isNotification)
     if (!entry) return { status: 'duplicate', parsed };
     const alert = await repo.createAlert({ rawText: raw, channel, status: 'logged', parsed: suggestion, entryId: entry.id, dedupeKey: parsed.dedupeKey });
     const ownTransfer = await markOwnTransfer(repo, entry);
-    const loan = ownTransfer ? null : await tryLoanPayback(repo, entry);
+    const handTwin = ownTransfer ? null : await tryHandTwin(repo, entry);
+    const loan = ownTransfer || handTwin ? null : await tryLoanPayback(repo, entry);
     // Money in that matched no loan: the bot can ask whether it is a payback from one of the open loans.
-    const loanOptions = ownTransfer || loan || entry.type !== 'in' ? [] : await tryLoanOptions(repo, entry);
-    return { status: 'logged', entry: ownTransfer || loan ? await repo.getEntry(entry.id) : entry, alert, parsed, ownTransfer, loan, loanOptions };
+    const loanOptions = ownTransfer || handTwin || loan || entry.type !== 'in' ? [] : await tryLoanOptions(repo, entry);
+    const changed = ownTransfer || handTwin || loan;
+    return { status: 'logged', entry: changed ? await repo.getEntry(entry.id) : entry, alert, parsed, ownTransfer, handTwin, loan, loanOptions };
   }
 
   const reasons = parsed.ok ? ['Auto-logging is turned off, so every alert waits here'] : parsed.reasons;
@@ -196,6 +209,7 @@ export async function acceptAlert(repo, id, fields) {
   const entry = await repo.createEntry(fields, { source: 'bank', bank: p.bank, counterparty, ref: p.ref, dedupeKey: alert.dedupeKey ?? p.dedupeKey });
   const updated = await repo.setAlertStatus(id, entry ? 'logged' : 'duplicate', entry?.id);
   const ownTransfer = entry ? await markOwnTransfer(repo, entry) : null;
-  const loan = entry && !ownTransfer ? await tryLoanPayback(repo, entry) : null;
-  return { alert: updated, entry: ownTransfer || loan ? await repo.getEntry(entry.id) : entry, ownTransfer, loan };
+  const handTwin = entry && !ownTransfer ? await tryHandTwin(repo, entry) : null;
+  const loan = entry && !ownTransfer && !handTwin ? await tryLoanPayback(repo, entry) : null;
+  return { alert: updated, entry: ownTransfer || handTwin || loan ? await repo.getEntry(entry.id) : entry, ownTransfer, handTwin, loan };
 }
