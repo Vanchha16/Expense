@@ -9,6 +9,7 @@ import { BackupControls } from './backup.jsx';
 import { fmt, signed, sums, usedCurs, CURS, longDate, monthName, parseYmd, shiftMonth, toCsv, describeRepeat, dayName } from './lib.js';
 import { LoansHomeCard } from './loans.jsx';
 import { MorningReport } from './report.jsx';
+import { StatementBalance } from './statementCard.jsx';
 import { ProfileCard } from './profile.jsx';
 import { Amount, BankFilter, BankIcon, CatIcon, CategoryBars, DailyChart, DayList, EntryRow, LoadFailure, LoadingState, MonthPicker, CountUp, Seg, Spinner, Switch, bankKey, useAsync } from './components.jsx';
 
@@ -72,6 +73,8 @@ export function HomeScreen({ meta, monthEntries, version, onOpen, goReview, goHi
         )}
 
         <MorningReport meta={meta} version={version} />
+
+      <StatementBalance />
 
         <div className="sec-h"><h2>{monthName(today.slice(0, 7)).split(' ')[0]} so far</h2></div>
         <div className="card tbl">
