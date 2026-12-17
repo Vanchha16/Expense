@@ -1027,13 +1027,14 @@ test('telegram: tapping the name of someone who owes you shows your QR; unmatche
   const today = localNow(TZ).date;
   const L = (await call('POST', '/api/loans', { person: 'Ahtest', dir: 'lent', amount: 15, cur: 'USD', date: addDays(today, -1) })).body;
 
-  // No USD account yet: a hint, then the usual pay-back screen (no QR).
-  calls = []; sent = [];
+  // Only a riel QR saved: it is still shown for a USD loan, with a warning that it pays in riel.
+  const kbody = '000201010211' + '3042' + '0014wing_khqr@wing' + '0109100000003' + '0207WINGPAY' + '5204599953031165802KH5911TEST PERSON6010Phnom Penh' + '6304';
+  await say(`/bakong ${kbody + crc16(kbody)}`);
   const photosBefore = photos.length;
+  calls = []; sent = [];
   await tapMsg(`l:pay:${L.id}`);
-  assert.equal(photos.length, photosBefore);
-  assert.ok(sent.some((m) => /USD account yet/.test(m.text)));
-  assert.ok(sent.some((m) => /ref pay:/.test(m.text)));
+  assert.equal(photos.length, photosBefore + 1);
+  assert.match(photos.at(-1).caption, /This QR receives riel, but the loan is in USD/);
 
   // Save a USD QR (a made-up Wing-style static QR), then tap the name again.
   const body = '000201010211' + '3042' + '0014wing_khqr@wing' + '0109100000002' + '0207WINGPAY' + '5204599953038405802KH5911TEST PERSON6010Phnom Penh' + '6304';
@@ -1043,8 +1044,9 @@ test('telegram: tapping the name of someone who owes you shows your QR; unmatche
   calls = []; sent = [];
   await tapMsg(`l:pay:${L.id}`);
   const p = photos.at(-1);
-  assert.equal(photos.length, photosBefore + 1);
+  assert.equal(photos.length, photosBefore + 2);
   assert.match(p.caption, /Ahtest owes you \$15\.00/);
+  assert.doesNotMatch(p.caption, /This QR receives/);
   assert.match(p.markup, /l:rec:/);
   assert.ok(calls.some((c) => c.method === 'deleteMessage' && c.body.message_id === 777)); // the tapped name screen is replaced
   // "Record it by hand" still opens the usual pay-back screen.
