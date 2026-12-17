@@ -39,7 +39,10 @@ export function parseKhqr(text) {
   if (!tag) throw new Error('This QR has no receiving account in it.');
   const block = get(tag);
   const id = readTlv(block).find(([k]) => k === '00')?.[1] || '';
-  return { id, acct: tag + String(block.length).padStart(2, '0') + block, name: ascii(get('59'), 25), city: ascii(get('60'), 15) || 'Phnom Penh', cur: get('53') === '116' ? 'KHR' : 'USD' };
+  return {
+    id, acct: tag + String(block.length).padStart(2, '0') + block, name: ascii(get('59'), 25), city: ascii(get('60'), 15) || 'Phnom Penh',
+    cur: get('53') === '116' ? 'KHR' : 'USD', hasAmount: get('54') !== undefined, qr: s,
+  };
 }
 
 export const isBakongId = (s) => /^[a-z0-9._-]{2,32}@[a-z]{2,12}$/i.test(String(s || '').trim());
@@ -67,4 +70,13 @@ export function buildKhqr({ accountId, acct, name, city = 'Phnom Penh', amount, 
   ].join('');
   const withCrcTag = body + '6304';
   return withCrcTag + crc16(withCrcTag);
+}
+
+/** A static KHQR (no amount: the payer types it) built from a saved account block. Used when the original QR text was not kept. */
+export function staticKhqr({ acct, name, city = 'Phnom Penh', cur = 'USD' }) {
+  const body = [
+    tlv('00', '01'), tlv('01', '11'), acct, tlv('52', '5999'), tlv('53', cur === 'KHR' ? '116' : '840'), tlv('58', 'KH'),
+    tlv('59', ascii(name, 25) || 'Payback'), tlv('60', ascii(city, 15) || 'Phnom Penh'),
+  ].join('') + '6304';
+  return body + crc16(body);
 }

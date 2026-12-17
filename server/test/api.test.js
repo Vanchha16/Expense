@@ -22,7 +22,7 @@ const fakeFetch = async (url, init = {}) => {
     const bytes = fakeFiles[method];
     return { ok: !!bytes, status: bytes ? 200 : 404, arrayBuffer: async () => bytes.slice(0) };
   }
-  if (init.body instanceof FormData) { photos.push({ method, chat: init.body.get('chat_id'), caption: init.body.get('caption'), file: init.body.get('photo') }); return { json: async () => ({ ok: true, result: { message_id: ++nextId } }) }; }
+  if (init.body instanceof FormData) { photos.push({ method, chat: init.body.get('chat_id'), caption: init.body.get('caption'), file: init.body.get('photo'), markup: init.body.get('reply_markup') }); return { json: async () => ({ ok: true, result: { message_id: ++nextId } }) }; }
   const body = JSON.parse(init.body);
   if (method === 'getFile') return { json: async () => ({ ok: true, result: { file_path: body.file_id } }) };
   calls.push({ method, body, id: method === 'sendMessage' ? nextId + 1 : undefined });
@@ -1018,4 +1018,61 @@ test('Telegram loans: tapping I lent sends a fresh screen, deletes the tapped on
   assert.ok(calls.some((c) => c.method === 'deleteMessage' && c.body.message_id === tappedId));
   assert.equal((await bot.repo.getTelegramAsk('111')).messageId, screen.id);
   await bot.repo.setTelegramAsk('111', null);
+});
+
+test('telegram: tapping the name of someone who owes you shows your QR; unmatched money in asks who paid, and partial paybacks add up', async () => {
+  let id = 9500;
+  const say = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
+  const tapMsg = (data, mid = 777) => bot.handleUpdate({ update_id: id, callback_query: { id: `sq${id++}`, data, message: { message_id: mid, chat: { id: 111 }, text: 'x' } } });
+  const today = localNow(TZ).date;
+  const L = (await call('POST', '/api/loans', { person: 'Ahtest', dir: 'lent', amount: 15, cur: 'USD', date: addDays(today, -1) })).body;
+
+  // No USD account yet: a hint, then the usual pay-back screen (no QR).
+  calls = []; sent = [];
+  const photosBefore = photos.length;
+  await tapMsg(`l:pay:${L.id}`);
+  assert.equal(photos.length, photosBefore);
+  assert.ok(sent.some((m) => /USD account yet/.test(m.text)));
+  assert.ok(sent.some((m) => /ref pay:/.test(m.text)));
+
+  // Save a USD QR (a made-up Wing-style static QR), then tap the name again.
+  const body = '000201010211' + '3042' + '0014wing_khqr@wing' + '0109100000002' + '0207WINGPAY' + '5204599953038405802KH5911TEST PERSON6010Phnom Penh' + '6304';
+  const usdQr = body + crc16(body);
+  await say(`/bakong ${usdQr}`);
+  assert.equal((await call('GET', '/api/settings')).body.bakongAccts.USD.qr, usdQr);
+  calls = []; sent = [];
+  await tapMsg(`l:pay:${L.id}`);
+  const p = photos.at(-1);
+  assert.equal(photos.length, photosBefore + 1);
+  assert.match(p.caption, /Ahtest owes you \$15\.00/);
+  assert.match(p.markup, /l:rec:/);
+  assert.ok(calls.some((c) => c.method === 'deleteMessage' && c.body.message_id === 777)); // the tapped name screen is replaced
+  // "Record it by hand" still opens the usual pay-back screen.
+  calls = []; sent = [];
+  await tapMsg(`l:rec:${L.id}`);
+  assert.ok(sent.some((m) => /ref pay:/.test(m.text)));
+
+  // Money in from someone the app cannot match: it asks who paid.
+  sent = [];
+  await say('You received 4.00 USD from SOKHA PICH to your account ***123 on Dec 13, 2026 11:20 AM. Trx. ID: 80001111');
+  const ask = sent.at(-1);
+  assert.match(ask.text, /payback from someone you lent to/);
+  const yes = ask.reply_markup.inline_keyboard.flat().find((b) => /Ahtest/.test(b.text));
+  assert.match(yes.callback_data, /^l:cm:/);
+  assert.ok(ask.reply_markup.inline_keyboard.flat().some((b) => /No, not a payback/.test(b.text)));
+  calls = [];
+  await tapMsg(yes.callback_data, 778);
+  const done = calls.filter((c) => c.method === 'editMessageText').at(-1).body;
+  assert.match(done.text, /Ahtest paid back \$4\.00 · \$11\.00 left/);
+  let loan = (await call('GET', `/api/loans/${L.id}`)).body;
+  assert.deepEqual([loan.paid, loan.left], [4, 11]);
+  await tapMsg(yes.callback_data, 778); // a retried tap does not add it twice
+  assert.equal((await call('GET', `/api/loans/${L.id}`)).body.paid, 4);
+
+  // The borrower's own name matches: recorded automatically, and an overpayment only counts up to what is left.
+  sent = [];
+  await say('You received 20.00 USD from AHTEST HONG to your account ***123 on Dec 13, 2026 11:25 AM. Trx. ID: 80002222');
+  assert.match(sent.at(-1).text, /Ahtest paid back \$11\.00 · all paid back/);
+  loan = (await call('GET', `/api/loans/${L.id}`)).body;
+  assert.deepEqual([loan.settled, loan.paid], [true, 15]);
 });

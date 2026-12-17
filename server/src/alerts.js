@@ -1,5 +1,5 @@
 import { markOwnTransfer } from './ownTransfer.js';
-import { matchLoanPayback } from './loans.js';
+import { matchLoanPayback, openLentLoans } from './loans.js';
 import { dedupeKey, detectBank, normalize, parseBankAlert } from './bankAlert.js';
 import { pickCategory } from './categorize.js';
 import { cleanEntry, roundAmount, ValidationError } from './model.js';
@@ -144,6 +144,10 @@ async function tryLoanPayback(repo, entry) {
   try { return await matchLoanPayback(repo, entry, entry.date); } catch { return null; }
 }
 
+async function tryLoanOptions(repo, entry) {
+  try { return (await openLentLoans(repo, entry.cur, entry.date)).slice(0, 4).map((l) => ({ id: l.id, person: l.person, left: l.left })); } catch { return []; }
+}
+
 async function saveAlert(repo, raw, parsed, channel, sourceBank, isNotification) {
   const seen = isNotification ? await repo.alertExistsWithKey(parsed.dedupeKey) : await repo.pendingAlertWithKey(parsed.dedupeKey);
   if (seen || await repo.entryExistsWithKey(parsed.dedupeKey)) {
@@ -172,7 +176,9 @@ async function saveAlert(repo, raw, parsed, channel, sourceBank, isNotification)
     const alert = await repo.createAlert({ rawText: raw, channel, status: 'logged', parsed: suggestion, entryId: entry.id, dedupeKey: parsed.dedupeKey });
     const ownTransfer = await markOwnTransfer(repo, entry);
     const loan = ownTransfer ? null : await tryLoanPayback(repo, entry);
-    return { status: 'logged', entry: ownTransfer || loan ? await repo.getEntry(entry.id) : entry, alert, parsed, ownTransfer, loan };
+    // Money in that matched no loan: the bot can ask whether it is a payback from one of the open loans.
+    const loanOptions = ownTransfer || loan || entry.type !== 'in' ? [] : await tryLoanOptions(repo, entry);
+    return { status: 'logged', entry: ownTransfer || loan ? await repo.getEntry(entry.id) : entry, alert, parsed, ownTransfer, loan, loanOptions };
   }
 
   const reasons = parsed.ok ? ['Auto-logging is turned off, so every alert waits here'] : parsed.reasons;

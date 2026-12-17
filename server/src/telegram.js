@@ -8,8 +8,8 @@ import { readBankPdf, withFileRef, MAX_PDF_BYTES } from './receipt.js';
 import { parseQuickAdd, quickCategory } from './quickAdd.js';
 import { parseLoanText, parseAmountOnly, parseNameAmount } from './loanChat.js';
 import { renderLoanScreen, AMOUNTS, DIR } from './telegramLoans.js';
-import { createLoan, addPayment, deleteLoan, deletePayment, listLoans, withStatus } from './loans.js';
-import { buildKhqr, parseKhqr } from './khqr.js';
+import { createLoan, addPayment, deleteLoan, deletePayment, listLoans, withStatus, recordPayback } from './loans.js';
+import { buildKhqr, parseKhqr, staticKhqr } from './khqr.js';
 import { ValidationError } from './model.js';
 import { localNow } from './time.js';
 import { fmt, signed, catLabel } from './format.js';
@@ -17,7 +17,7 @@ import { fmt, signed, catLabel } from './format.js';
 const HELP = [
   'Type a payment to add it: "2.5 coffee", "15000 lunch" (riel), "+300 salary" (money in).',
   'Loans: tap 🤝 Loans, then ➕ I lent, ➕ I borrowed, or a name to record a pay-back. Typing works too: "lent Sok 20", "borrowed Dara 50", "Sok returned 10", "repaid Dara 20".',
-  'Payback QR: scan your own bank QR with any QR scanner and send "/bakong <its text>" once, then send /qr (or "/qr Sok 5") to get a QR to forward to the person who owes you.',
+  'Payback QR: scan your own bank QR with any QR scanner and send "/bakong <its text>" once. Then open 🤝 Loans and tap the name of someone who owes you: I show your QR, they scan it and pay any amount, and I record it when your bank alert arrives. For an exact amount send /qr (or "/qr Sok 5").',
   'Forward your bank alerts, or share a receipt PDF from your bank app, and I will log them.',
   'Anything I cannot read waits in Review in the app.',
   '',
@@ -340,10 +340,11 @@ export class TelegramBot {
 
 
   /** Sends a photo (a PNG buffer) with a caption. Telegram needs a multipart upload for this. */
-  async sendPhoto(chatId, png, caption) {
+  async sendPhoto(chatId, png, caption, extra = {}) {
     const form = new FormData();
     form.set('chat_id', String(chatId));
     form.set('caption', caption);
+    if (extra.reply_markup) form.set('reply_markup', JSON.stringify(extra.reply_markup));
     form.set('photo', new Blob([png], { type: 'image/png' }), 'payback-qr.png');
     const res = await this.fetch(`https://api.telegram.org/bot${this.token}/sendPhoto`, { method: 'POST', body: form, signal: this.abort?.signal });
     const data = await res.json().catch(() => ({}));
@@ -404,6 +405,34 @@ export class TelegramBot {
     await this.sendPhoto(chatId, png, `📲 ${loan.person} pays ${fmt(ask, loan.cur)}\nScan with any Bakong banking app. Valid for 10 minutes.`);
   }
 
+
+  /** Your own static QR (no amount) for someone who owes you: they scan it and type what they pay. */
+  async paybackQr(chatId, loan, mine, tappedId) {
+    const text = mine.qr || staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: loan.cur });
+    const { default: QRCode } = await import('qrcode'); // loaded only when a QR is asked for
+    const png = await QRCode.toBuffer(text, { margin: 2, width: 512, errorCorrectionLevel: 'M' });
+    await this.sendPhoto(chatId, png,
+      `📲 ${loan.person} owes you ${fmt(loan.left, loan.cur)}\nThey scan this QR and type the amount they pay. When your bank alert arrives I record it and show what is left.`,
+      { reply_markup: { inline_keyboard: [[{ text: '💵 Record it by hand', callback_data: `l:rec:${loan.id}` }], [{ text: '‹ Loans', callback_data: 'v:loans' }]] } });
+    await this.repo.setTelegramAsk(chatId, null);
+    if (tappedId) await this.api('deleteMessage', { chat_id: chatId, message_id: tappedId }).catch(() => {});
+  }
+
+  /** The tap on "Is this a payback from X?" under a logged money-in alert. */
+  async confirmPayback(q, chatId, entryId, loanId) {
+    const msgId = q.message.message_id;
+    if (!(await this.repo.claimTelegramMessage(`telegram:cb:${q.id}`))) return;
+    const today = localNow(this.tz).date;
+    const keep = (text) => this.out(chatId, text, { reply_markup: { inline_keyboard: [] } }, msgId);
+    if (loanId === '-') return keep(`${q.message.text || ''}\n\nOK, left as normal money in.`.trim());
+    const entry = await this.repo.getEntry(entryId);
+    const loan = withStatus(await this.repo.getLoan(loanId), today);
+    if (!entry || entry.type !== 'in' || !loan || loan.settled || loan.dir !== 'lent' || loan.cur !== entry.cur) return keep('That payback can no longer be recorded.');
+    if (await this.repo.loanForEntry(entry.id)) return keep('This money is already recorded as a payback.');
+    const done = await recordPayback(this.repo, loan, entry, today, 'Confirmed in Telegram');
+    return keep(paidBackText(done));
+  }
+
   /** Taps on the loan screens: pick a name, an amount, or how much was paid back. */
   async loanButton(q, chatId) {
     const msgId = q.message.message_id;
@@ -429,7 +458,20 @@ export class TelegramBot {
       const amount = kind === 'full' ? loan.left : Math.max(loan.cur === 'KHR' ? 1 : 0.01, Math.round((loan.left / 2) * (loan.cur === 'KHR' ? 1 : 100)) / (loan.cur === 'KHR' ? 1 : 100));
       return this.loanChat({ kind: loan.dir === 'lent' ? 'theyPaid' : 'iPaid', person: loan.person, amount, cur: loan.cur }, chatId, msgId, { loanId: loan.id, editId: msgId, claim });
     }
-    const screen = await renderLoanScreen(this.repo, q.data, today, ask);
+    if (kind === 'cm') return this.confirmPayback(q, chatId, a, b);
+    let data = q.data;
+    if (kind === 'rec') data = `l:pay:${a}`; // the usual pay-back screen, without the QR
+    if (kind === 'pay') {
+      // Tapping the name of someone who owes you shows your QR, so they can scan it and pay any amount.
+      const loan = withStatus(await this.repo.getLoan(a), today);
+      if (loan && !loan.settled && loan.dir === 'lent') {
+        const mine = (await this.repo.getSettings()).bakongAccts[loan.cur];
+        if (mine) return this.paybackQr(chatId, loan, mine, msgId);
+        const money = loan.cur === 'KHR' ? 'riel' : 'USD';
+        await this.send(`I don't have your ${money} account yet, so there is no QR to show.\nScan your own ${money} bank QR with any QR scanner and send me: /bakong <the text it shows>`, chatId);
+      }
+    }
+    const screen = await renderLoanScreen(this.repo, data, today, ask);
     if (!screen) return;
     // Remember what the screen asked for, so a plain typed message (not only a swipe-reply) answers it.
     const ref = screen.text.match(/\bref (\S+)$/)?.[1];
@@ -570,7 +612,19 @@ export class TelegramBot {
 
 /** A pending alert gets a Review button that opens the review list in the same message. */
 export function replyExtra(result) {
+  if (result.status === 'logged' && result.loanOptions?.length) {
+    const id = result.entry.id;
+    return { reply_markup: { inline_keyboard: [
+      ...result.loanOptions.map((l) => [{ text: `🤝 ${l.person} paid back`.slice(0, 40), callback_data: `l:cm:${id}:${l.id}` }]),
+      [{ text: 'No, not a payback', callback_data: `l:cm:${id}:-` }],
+    ] } };
+  }
   return result.status === 'pending' ? { reply_markup: { inline_keyboard: [[{ text: '⏳ Review', callback_data: 'v:review' }]] } } : {};
+}
+
+/** "🤝 AH Hong paid back $5.00 · $10.00 left" for a loan that just got a payback (paidNow). */
+export function paidBackText(loan) {
+  return `🤝 ${loan.person} paid back ${fmt(loan.paidNow ?? loan.paid, loan.cur)} · ${loan.settled ? 'all paid back ✅' : `${fmt(loan.left, loan.cur)} left`}`;
 }
 
 export function replyFor(result) {
@@ -584,6 +638,8 @@ export function replyFor(result) {
     if (e.counterparty) lines.push(`👤 ${e.counterparty}`);
     if (e.bank) lines.push(`🏦 ${e.bank}`);
     lines.push(`🕒 ${e.date}${e.time ? ' ' + e.time : ''}`);
+    if (result.loan) lines.push('', paidBackText(result.loan));
+    else if (result.loanOptions?.length) lines.push('', 'Is this a payback from someone you lent to?');
     return lines.join('\n');
   }
   if (result.status === 'duplicate') return '♻️ Already logged this one.';

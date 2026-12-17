@@ -138,23 +138,32 @@ export function loanLines(loans, today, { all = false } = {}) {
 
 const words = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
 
+/** Records incoming money as a payback on a loan: up to what is left, the rest of the entry stays normal money in. */
+export async function recordPayback(repo, loan, entry, today, note = 'Matched from a bank alert') {
+  const amount = roundAmount(Math.min(entry.amount, loan.left), loan.cur);
+  await repo.insertLoanPayment(loan.id, { id: uuid(), date: entry.date, amount, note, entryId: entry.id });
+  await repo.updateEntry(entry.id, { cat: 'Loan' });
+  return { ...withStatus(await repo.getLoan(loan.id), today), paidNow: amount };
+}
+
+/** Open loans you lent, in the currency of an incoming entry: who could this money be from? */
+export async function openLentLoans(repo, cur, today) {
+  return (await repo.listLoans()).map((l) => withStatus(l, today)).filter((l) => l.dir === 'lent' && !l.settled && l.cur === cur);
+}
+
 /**
  * When money comes in from a bank alert, marks it as a payback if it clearly belongs to one open loan you lent:
- * the payer's name matches the borrower, or the amount is exactly what one loan still owes.
- * Returns the loan it was added to, or null. Never double counts an entry already linked to a loan.
+ * the payer's name matches the borrower (any amount; an overpayment only counts up to what is left),
+ * or the amount is exactly what one loan still owes. Returns the loan (with paidNow) or null.
+ * Never double counts an entry already linked to a loan.
  */
 export async function matchLoanPayback(repo, entry, today) {
   if (!entry || entry.type !== 'in' || await repo.loanForEntry(entry.id)) return null;
-  const open = (await repo.listLoans()).map((l) => withStatus(l, today))
-    .filter((l) => l.dir === 'lent' && !l.settled && l.cur === entry.cur && entry.amount <= l.left + EPS[l.cur]);
+  const open = await openLentLoans(repo, entry.cur, today);
   if (!open.length) return null;
   const who = new Set(words(`${entry.counterparty || ''} ${entry.note || ''}`));
   const byName = open.filter((l) => words(l.person).some((w) => who.has(w)));
   const exact = open.filter((l) => Math.abs(l.left - entry.amount) < EPS[l.cur]);
   const hit = byName.length === 1 ? byName[0] : (!byName.length && exact.length === 1 ? exact[0] : null);
-  if (!hit) return null;
-  const amount = roundAmount(entry.amount, hit.cur);
-  await repo.insertLoanPayment(hit.id, { id: uuid(), date: entry.date, amount, note: 'Matched from a bank alert', entryId: entry.id });
-  await repo.updateEntry(entry.id, { cat: 'Loan' });
-  return withStatus(await repo.getLoan(hit.id), today);
+  return hit ? recordPayback(repo, hit, entry, today) : null;
 }
