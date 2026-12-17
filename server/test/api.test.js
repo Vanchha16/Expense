@@ -1219,3 +1219,11 @@ test('telegram: riel paid on a dollar loan is offered (with your rate) and count
   assert.equal((await call('GET', `/api/loans/${M.id}`)).body.paid, 14);
   void today;
 });
+
+test('loans: a matched payback does not teach that the payer\'s later money is a loan', async () => {
+  await call('POST', '/api/loans', { person: 'Learny', dir: 'lent', amount: 21.21, cur: 'USD', date: '2026-12-01' });
+  const first = await call('POST', '/api/alerts', { text: 'You received 21.21 USD from LEARNY TEST to your account ***123 on Dec 13, 2026 11:40 AM. Trx. ID: 70009001' });
+  assert.equal(first.body.entry.cat, 'Loan'); // matched as the payback
+  const next = await call('POST', '/api/alerts', { text: 'You received 3.00 USD from LEARNY TEST to your account ***123 on Dec 13, 2026 11:41 AM. Trx. ID: 70009002' });
+  assert.notEqual(next.body.entry.cat, 'Loan');
+});

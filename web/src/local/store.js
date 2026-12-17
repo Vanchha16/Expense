@@ -125,7 +125,7 @@ export function createStore() {
       persist('entry', null, id); return true;
     },
     async lastCategoryFor(counterparty, type) {
-      const hits = [...S.entries.values()].filter((e) => e.counterparty === counterparty && e.type === type).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      const hits = [...S.entries.values()].filter((e) => e.counterparty === counterparty && e.type === type && e.cat !== 'Loan' && e.cat !== 'Own transfer').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       return hits[0]?.cat || null;
     },
     async entryExistsWithKey(key) { return [...S.entries.values()].some((e) => e.dedupeKey === key); },
