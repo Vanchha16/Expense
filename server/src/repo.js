@@ -91,7 +91,7 @@ export function createSqlRepo(driver, db) {
       const o = JSON.parse(raw || '{}'), out = {};
       for (const c of ['USD', 'KHR']) {
         const a = o[c];
-        if (a && /^(29|30)\d\d/.test(a.acct) && a.acct.length < 200) out[c] = { id: String(a.id || '').slice(0, 60), acct: a.acct, name: String(a.name || '').slice(0, 25), city: String(a.city || '').slice(0, 15), qr: /^0002\d\d/.test(a.qr) && a.qr.length <= 400 ? a.qr : '' };
+        if (a && /^(29|30)\d\d/.test(a.acct) && a.acct.length < 200) out[c] = { id: String(a.id || '').slice(0, 60), acct: a.acct, name: String(a.name || '').slice(0, 25), city: String(a.city || '').slice(0, 15), qr: /^0002\d\d/.test(a.qr) && a.qr.length <= 400 ? a.qr : '', photo: /^[\w-]{10,200}$/.test(a.photo || '') ? a.photo : '' };
       }
       return out;
     } catch { return {}; }
@@ -133,7 +133,7 @@ export function createSqlRepo(driver, db) {
       let q;
       try { q = parseKhqr(patch.bakongQr); } catch (e) { throw new ValidationError(e.message); }
       const rows = await connection.query('SELECT k, v FROM settings WHERE k = ?', ['bakongAccts']);
-      out.bakongAccts = JSON.stringify({ ...readAccts(rows[0]?.v), [q.cur]: { id: q.id, acct: q.acct, name: q.name, city: q.city, qr: q.hasAmount ? '' : q.qr } });
+      out.bakongAccts = JSON.stringify({ ...readAccts(rows[0]?.v), [q.cur]: { id: q.id, acct: q.acct, name: q.name, city: q.city, qr: q.hasAmount ? '' : q.qr, photo: /^[\w-]{10,200}$/.test(patch.bakongPhoto || '') ? patch.bakongPhoto : '' } });
     }
     if (patch.telegramChats !== undefined) {
       const ids = [...new Set((Array.isArray(patch.telegramChats) ? patch.telegramChats : []).map((c) => String(c).trim()))];

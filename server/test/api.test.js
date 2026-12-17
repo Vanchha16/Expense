@@ -1078,3 +1078,47 @@ test('telegram: tapping the name of someone who owes you shows your QR; unmatche
   loan = (await call('GET', `/api/loans/${L.id}`)).body;
   assert.deepEqual([loan.settled, loan.paid], [true, 15]);
 });
+
+test('telegram: send your bank QR as a picture; it is read, saved, and your own picture is shown when you tap a borrower', async () => {
+  const QRCode = (await import('qrcode')).default;
+  const { PNG } = await import('pngjs');
+  const jpeg = (await import('jpeg-js')).default;
+  let id = 9800;
+  const say = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
+  const sendPhoto = (fileId) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, photo: [{ file_id: 'small', width: 90, height: 90 }, { file_id: fileId, width: 900, height: 1280 }] } });
+  const body = '000201010211' + '3042' + '0014wing_khqr@wing' + '0109100000004' + '0207WINGPAY' + '5204599953038405802KH5910PIC PERSON6010Phnom Penh' + '6304';
+  const staticQr = body + crc16(body);
+  const png = await QRCode.toBuffer(staticQr, { margin: 4, width: 700, errorCorrectionLevel: 'H' });
+  fakeFiles['qrpic-png-0001'] = png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength);
+  const raw = PNG.sync.read(png);
+  const jpg = jpeg.encode({ data: raw.data, width: raw.width, height: raw.height }, 85).data;
+  fakeFiles['qrpic-jpg-0001'] = jpg.buffer.slice(jpg.byteOffset, jpg.byteOffset + jpg.byteLength);
+  const notQr = await QRCode.toBuffer('hello, not a bank code', { margin: 4, width: 400 });
+  fakeFiles['notkhqr-0000001'] = notQr.buffer.slice(notQr.byteOffset, notQr.byteOffset + notQr.byteLength);
+
+  // A picture that is not a QR, and a QR that is not a bank code.
+  sent = [];
+  await bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, photo: [{ file_id: 'x' }] } });
+  assert.match(sent.at(-1).text, /can't read pictures/);
+  await sendPhoto('notkhqr-0000001');
+  assert.match(sent.at(-1).text, /not a bank KHQR code/);
+
+  // The real thing, as a JPEG (what Telegram usually sends) and as a PNG.
+  await sendPhoto('qrpic-jpg-0001');
+  assert.match(sent.at(-1).text, /Saved your USD QR: PIC PERSON/);
+  let acct = (await call('GET', '/api/settings')).body.bakongAccts.USD;
+  assert.equal(acct.qr, staticQr);
+  assert.equal(acct.photo, 'qrpic-jpg-0001');
+  await sendPhoto('qrpic-png-0001');
+  assert.equal((await call('GET', '/api/settings')).body.bakongAccts.USD.photo, 'qrpic-png-0001');
+
+  // Tapping the borrower's name shows the picture you sent, by its Telegram file id.
+  const today = localNow(TZ).date;
+  const L = (await call('POST', '/api/loans', { person: 'Picloan', dir: 'lent', amount: 8, cur: 'USD', date: addDays(today, -1) })).body;
+  calls = []; sent = [];
+  await bot.handleUpdate({ update_id: id, callback_query: { id: `pq${id++}`, data: `l:pay:${L.id}`, message: { message_id: 888, chat: { id: 111 }, text: 'x' } } });
+  const shownPhoto = calls.find((c) => c.method === 'sendPhoto');
+  assert.equal(shownPhoto.body.photo, 'qrpic-png-0001');
+  assert.match(shownPhoto.body.caption, /Picloan owes you \$8\.00/);
+  assert.ok(calls.some((c) => c.method === 'deleteMessage' && c.body.message_id === 888));
+});
