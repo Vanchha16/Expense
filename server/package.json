@@ -13,6 +13,7 @@
     "node": ">=22.13"
   },
   "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
     "dotenv": "^18.0.10",
     "express": "^4.22.3",
     "jpeg-js": "0.4.4",

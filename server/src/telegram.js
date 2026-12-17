@@ -431,17 +431,25 @@ export class TelegramBot {
   }
 
   /** Your own static QR (no amount) for someone who owes you: they scan it and type what they pay. */
-  async paybackQr(chatId, loan, mine, tappedId) {
-    const caption = `📲 ${loan.person} owes you ${fmt(loan.left, loan.cur)}\nThey scan this QR and type the amount they pay (${loan.cur === 'KHR' ? 'riel' : 'USD'}). When your bank alert arrives I record it and show what is left.`;
+  async paybackQr(chatId, loan, mine, tappedId, today) {
+    const caption = `📲 ${loan.person} owes you ${fmt(loan.left, loan.cur)}\nScan, then type the amount you pay. When your bank alert arrives I record it and show what is left.`;
     const reply_markup = { inline_keyboard: [[{ text: '💵 Record it by hand', callback_data: `l:rec:${loan.id}` }], [{ text: '‹ Loans', callback_data: 'v:loans' }]] };
+    // A QR cannot carry text, so draw a card: amount, name, dates and your QR (a fixed-amount QR is rebuilt without its amount).
+    let text = mine.qr;
+    try { if (!text || parseKhqr(text).hasAmount) text = staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: loan.cur }); } catch { text = staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: loan.cur }); }
     let shown = false;
-    if (mine.photo) {
-      // Your own picture of the QR (the one you sent), exactly as your bank made it.
+    try {
+      const { renderPaybackCard } = await import('./paybackCard.js'); // loaded only when a card is asked for
+      const png = await renderPaybackCard({ loan, qrText: text, payTo: mine.name, today });
+      await this.sendPhoto(chatId, png, caption, { reply_markup });
+      shown = true;
+    } catch (e) { console.error('payback card failed', e?.message || e); }
+    if (!shown && mine.photo) {
+      // Fall back to your own picture of the QR, exactly as your bank made it.
       shown = await this.api('sendPhoto', { chat_id: chatId, photo: mine.photo, caption, reply_markup }).then(() => true, () => false);
     }
     if (!shown) {
-      const text = mine.qr || staticKhqr({ acct: mine.acct, name: mine.name, city: mine.city, cur: loan.cur });
-      const { default: QRCode } = await import('qrcode'); // loaded only when a QR is asked for
+      const { default: QRCode } = await import('qrcode');
       const png = await QRCode.toBuffer(text, { margin: 2, width: 512, errorCorrectionLevel: 'M' });
       await this.sendPhoto(chatId, png, caption, { reply_markup });
     }
@@ -499,7 +507,7 @@ export class TelegramBot {
         // Your bank QR receives both currencies, so any saved QR works for any loan.
         const accts = (await this.repo.getSettings()).bakongAccts;
         const mineCur = accts[loan.cur] ? loan.cur : Object.keys(accts)[0];
-        if (mineCur) return this.paybackQr(chatId, loan, accts[mineCur], msgId);
+        if (mineCur) return this.paybackQr(chatId, loan, accts[mineCur], msgId, today);
         await this.send("I don't have your QR yet, so there is no QR to show.\nScan your own bank QR with any QR scanner and send me: /bakong <the text it shows>", chatId);
       }
     }
