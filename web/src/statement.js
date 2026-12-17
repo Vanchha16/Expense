@@ -26,6 +26,48 @@ const find = (text, label) => {
   return m ? toNum(m[1]) : null;
 };
 
+
+const DATE_RE = /^\d{1,2}-[A-Za-z]{3}-\d{4}$/;
+const AMOUNT_RE = /^-?[\d,]+\.\d{2}$/;
+// Column edges as a fraction of the page width. The table header is an image, so there is no text to read them from.
+const COLS = [['date', 0.19], ['branch', 0.26], ['ref', 0.40], ['description', 0.63], ['debit', 0.74], ['credit', 0.857], ['balance', 2]];
+
+/** Turns a raw bank description into who you paid, and what kind of payment it was. */
+export function describeTx(desc) {
+  const d = desc.replace(/\s+/g, ' ').trim();
+  let m;
+  if ((m = d.match(/^KHQR to \d+\s*(.*)$/i))) return { kind: 'KHQR payment', who: m[1] || 'Unknown' };
+  if ((m = d.match(/^KHQR from\s+\d+\s*(.*?)(?:\s+(?:ABA|ACLEDA|CIMB|Wing)\b.*)?(?:\s+[0-9a-f]{8})?$/i))) return { kind: 'KHQR received', who: m[1] || 'Unknown' };
+  if ((m = d.match(/^(?:Bakong|Direct Bank) Transfer to\s+\d+\s*(.*?)\s+((?:ABA|ACLEDA|CIMB|Wing|Sathapana|Canadia)[\w ]*)$/i))) return { kind: 'Bank transfer', who: `${m[1]} (${m[2]})` };
+  if ((m = d.match(/^(?:Bakong|Direct Bank) Transfer from\s+\d+\s*(.*?)\s+((?:ABA|ACLEDA|CIMB|Wing|Sathapana|Canadia)[\w ]*?)(?:\s+[0-9a-f]{8})?$/i))) return { kind: 'Bank transfer received', who: `${m[1]} (${m[2]})` };
+  if (/Send Money Own Account/i.test(d)) return { kind: 'Own account transfer', who: 'Your own account' };
+  return { kind: 'Other', who: d };
+}
+
+/** Reads the transaction table. `pages` is [{ items, width }]; columns are found by x position so wrapped description lines stay with their row. */
+export function parseTransactions(pages) {
+  const out = [];
+  for (const { items, width = 595 } of pages) {
+    const its = items.map((it) => ({ text: String(it.str ?? '').trim(), x: it.transform?.[4] ?? 0, y: it.transform?.[5] ?? 0, w: it.width ?? 0 })).filter((i) => i.text);
+    const col = (i) => { const f = (i.x + i.w / 2) / width; return COLS.find(([, edge]) => f < edge)[0]; };
+    const anchors = its.filter((i) => DATE_RE.test(i.text) && col(i) === 'date').sort((a, b) => b.y - a.y);
+    anchors.forEach((a, n) => {
+      const top = a.y + 14, bottom = n + 1 < anchors.length ? anchors[n + 1].y + 14 : a.y - 30;
+      const row = its.filter((i) => i.y <= top && i.y > bottom && i !== a);
+      const cell = (k) => row.filter((i) => col(i) === k).sort((p, q) => q.y - p.y || p.x - q.x).map((i) => i.text);
+      const num = (k) => { const t = cell(k).find((x) => AMOUNT_RE.test(x)); return t ? toNum(t) : null; };
+      const desc = cell('description').join(' ');
+      const debit = num('debit'), credit = num('credit');
+      if (debit == null && credit == null) return;
+      out.push({
+        date: a.text, time: cell('date').find((x) => /\d:\d\d/.test(x)) || '', ref: cell('ref').join(''),
+        desc, ...describeTx(desc), debit: debit == null ? null : Math.abs(debit), credit, balance: num('balance'),
+      });
+    });
+  }
+  return out;
+}
+
 /** Pulls the money you have out of a statement's text. Returns null when it isn't a statement it understands. */
 export function parseStatement(text) {
   const flat = text.replace(/\s+/g, ' ');
@@ -67,13 +109,15 @@ export async function readStatementFile(file, askPassword) {
     throw new Error('Could not open that PDF.');
   }
   try {
-    const lines = [];
+    const lines = [], pages = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
-      lines.push(...itemsToLines((await page.getTextContent()).items));
+      const items = (await page.getTextContent()).items;
+      pages.push({ items, width: page.view[2] - page.view[0] });
+      lines.push(...itemsToLines(items));
     }
     const result = parseStatement(lines.join('\n'));
     if (!result) throw new Error("Couldn't find a balance. Only text-based Wing statements are supported for now.");
-    return result;
+    return { ...result, transactions: parseTransactions(pages) };
   } finally { await pdf.destroy(); }
 }
