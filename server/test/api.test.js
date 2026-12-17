@@ -1115,13 +1115,15 @@ test('telegram: send your bank QR as a picture; it is read, saved, and your own 
   await sendPhoto('qrpic-png-0001');
   assert.equal((await call('GET', '/api/settings')).body.bakongAccts.USD.photo, 'qrpic-png-0001');
 
-  // Tapping the borrower's name shows the picture you sent, by its Telegram file id.
+  // Tapping the borrower's name draws a card (amount, name, dates) around your saved QR, and the QR still scans.
   const today = localNow(TZ).date;
   const L = (await call('POST', '/api/loans', { person: 'Picloan', dir: 'lent', amount: 8, cur: 'USD', date: addDays(today, -1) })).body;
-  calls = []; sent = [];
+  calls = []; sent = []; const photosBeforeCard = photos.length;
   await bot.handleUpdate({ update_id: id, callback_query: { id: `pq${id++}`, data: `l:pay:${L.id}`, message: { message_id: 888, chat: { id: 111 }, text: 'x' } } });
-  const shownPhoto = calls.find((c) => c.method === 'sendPhoto');
-  assert.equal(shownPhoto.body.photo, 'qrpic-png-0001');
-  assert.match(shownPhoto.body.caption, /Picloan owes you \$8\.00/);
+  assert.equal(photos.length, photosBeforeCard + 1);
+  const card = photos.at(-1);
+  assert.match(card.caption, /Picloan owes you \$8\.00/);
+  const { decodeQrFromImage } = await import('../src/qrImage.js');
+  assert.equal(await decodeQrFromImage(new Uint8Array(await card.file.arrayBuffer())), staticQr);
   assert.ok(calls.some((c) => c.method === 'deleteMessage' && c.body.message_id === 888));
 });
