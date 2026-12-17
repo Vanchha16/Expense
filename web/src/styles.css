@@ -795,3 +795,11 @@ pre.summary { white-space: pre-wrap; font-family: inherit; font-size: 14px; back
 .stmt .stmt-bal { font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin: 6px 0 2px; }
 .stmt p { margin: 4px 0; }
 .stmt .btn { margin-top: 10px; }
+.stmt-tx { margin-top: 14px; }
+.stmt-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.stmt-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.stmt-ic { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.stmt-ic.out { background: var(--out-bg); color: var(--out); }
+.stmt-ic.in { background: var(--in-bg); color: var(--in); }
+.stmt-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.stmt-mid b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
