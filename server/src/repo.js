@@ -312,8 +312,9 @@ export function createSqlRepo(driver, db) {
     async deleteEntry(id) {
       return (await run('DELETE FROM entries WHERE id = ?', [id])) > 0;
     },
+    // "Loan" and "Own transfer" are set by matching one payment, so they say nothing about the payee's next one.
     async lastCategoryFor(counterparty, type) {
-      const r = await q(`SELECT cat FROM entries WHERE counterparty = ? AND type = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`, [counterparty, type]);
+      const r = await q(`SELECT cat FROM entries WHERE counterparty = ? AND type = ? AND cat NOT IN ('Loan', 'Own transfer') ORDER BY updated_at DESC, created_at DESC LIMIT 1`, [counterparty, type]);
       return r[0]?.cat || null;
     },
     async entryExistsWithKey(key) {
