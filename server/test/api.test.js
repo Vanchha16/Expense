@@ -1,4 +1,5 @@
 // End-to-end tests against a fresh in-memory SQLite database. Telegram is faked: nothing leaves the machine.
+import { crc16 } from '../src/khqr.js';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from '../src/db.js';
@@ -968,28 +969,38 @@ test('loans: an incoming bank alert from the borrower is matched as a payback', 
   assert.equal(after.payments[0].entryId, r.body.entry.id);
 });
 
-test('telegram: /bakong saves the receiving account and /qr sends a payback QR photo', async () => {
+test('telegram: /bakong learns the account from your own QR and /qr sends a payback QR photo', async () => {
   let id = 9000;
   const say = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
   const today = localNow(TZ).date;
+  // A Wing-style static QR (made up): the shared wing_khqr@wing ID plus an account number inside tag 30.
+  const body = '000201010211' + '3042' + '0014wing_khqr@wing' + '0109100000001' + '0207WINGPAY' + '5204599953031165802KH5911TEST PERSON6010Phnom Penh' + '6304';
+  const wingQr = body + crc16(body);
   await say('/qr');
-  assert.ok(sent.at(-1).text.length > 0); // either "nobody owes you" or "first tell me where to receive"
-  await call('POST', '/api/loans', { person: 'Qrtest', dir: 'lent', amount: 12.34, cur: 'USD', date: addDays(today, -2) });
+  assert.ok(sent.at(-1).text.length > 0); // "nobody owes you" or "first tell me where to receive"
+  await call('POST', '/api/loans', { person: 'Qrtest', dir: 'lent', amount: 40000, cur: 'KHR', date: addDays(today, -2) });
   await say('/qr Qrtest');
   assert.match(sent.at(-1).text, /\/bakong/); // no account yet
-  await say('/bakong nonsense Me');
-  assert.match(sent.at(-1).text, /does not look like/);
-  await say('/bakong Tester@wing Test Person');
-  assert.match(sent.at(-1).text, /Saved/);
-  assert.equal((await call('GET', '/api/settings')).body.bakongId, 'tester@wing');
+  await say('/bakong 000201notaqr');
+  assert.match(sent.at(-1).text, /valid KHQR/);
+  await say(`/bakong ${wingQr}`);
+  assert.match(sent.at(-1).text, /Saved your riel account/);
+  assert.ok(calls.some((c) => c.method === 'deleteMessage')); // the pasted text is removed from the chat
+  const accts = (await call('GET', '/api/settings')).body.bakongAccts;
+  assert.equal(accts.KHR.id, 'wing_khqr@wing');
+  assert.ok(accts.KHR.acct.includes('0109100000001'));
   const before = photos.length;
-  await say('/qr Qrtest 5');
+  await say('/qr Qrtest 5000');
   const p = photos.at(-1);
   assert.equal(photos.length, before + 1);
-  assert.match(p.caption, /Qrtest pays \$5\.00/);
+  assert.match(p.caption, /Qrtest pays/);
   const bytes = new Uint8Array(await p.file.arrayBuffer());
   assert.deepEqual([...bytes.slice(1, 4)], [80, 78, 71]); // a PNG
-  await say('/qr Qrtest 99');
-  assert.match(sent.at(-1).text, /Only \$12\.34 is left/);
+  await say('/qr Qrtest 99999999');
+  assert.match(sent.at(-1).text, /is left to pay back/);
   assert.equal(photos.length, before + 1);
+  // A USD loan needs a USD account, which has not been shared yet.
+  await call('POST', '/api/loans', { person: 'Usdtest', dir: 'lent', amount: 5, cur: 'USD', date: addDays(today, -1) });
+  await say('/qr Usdtest');
+  assert.match(sent.at(-1).text, /USD account yet/);
 });

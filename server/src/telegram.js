@@ -9,7 +9,7 @@ import { parseQuickAdd, quickCategory } from './quickAdd.js';
 import { parseLoanText, parseAmountOnly, parseNameAmount } from './loanChat.js';
 import { renderLoanScreen, AMOUNTS, DIR } from './telegramLoans.js';
 import { createLoan, addPayment, deleteLoan, deletePayment, listLoans, withStatus } from './loans.js';
-import { buildKhqr, isBakongId } from './khqr.js';
+import { buildKhqr, parseKhqr } from './khqr.js';
 import { ValidationError } from './model.js';
 import { localNow } from './time.js';
 import { fmt, signed, catLabel } from './format.js';
@@ -17,7 +17,7 @@ import { fmt, signed, catLabel } from './format.js';
 const HELP = [
   'Type a payment to add it: "2.5 coffee", "15000 lunch" (riel), "+300 salary" (money in).',
   'Loans: tap 🤝 Loans, then ➕ I lent, ➕ I borrowed, or a name to record a pay-back. Typing works too: "lent Sok 20", "borrowed Dara 50", "Sok returned 10", "repaid Dara 20".',
-  'Payback QR: set your receiving account once with "/bakong yourname@wing Your Name", then send /qr (or "/qr Sok 5") to get a QR to forward to the person who owes you.',
+  'Payback QR: scan your own bank QR with any QR scanner and send "/bakong <its text>" once, then send /qr (or "/qr Sok 5") to get a QR to forward to the person who owes you.',
   'Forward your bank alerts, or share a receipt PDF from your bank app, and I will log them.',
   'Anything I cannot read waits in Review in the app.',
   '',
@@ -205,7 +205,7 @@ export class TelegramBot {
     // A tap on the old keyboard's Help also takes that keyboard away.
     if (cmd === 'qr' || cmd === 'bakong') {
       await this.repo.setTelegramAsk(chatId, null);
-      return this.qrCommand(cmd, text, chatId);
+      return this.qrCommand(cmd, text, chatId, msg.message_id);
     }
     if (cmd === 'help') return this.send(HELP, chatId, text.startsWith('/') ? {} : { reply_markup: { remove_keyboard: true } });
     if (cmd) {
@@ -355,23 +355,25 @@ export class TelegramBot {
   }
 
   /** /bakong sets where paybacks arrive; /qr sends a payback QR for a loan you lent. */
-  async qrCommand(cmd, text, chatId) {
+  async qrCommand(cmd, text, chatId, msgId) {
     const args = text.replace(/^\/\w+(@\w+)?/, '').trim();
     if (cmd === 'bakong') {
-      const m = args.match(/^(\S+)\s+(.+)$/);
-      if (!m) {
-        const s = await this.repo.getSettings();
-        return this.send(s.bakongId
-          ? `Paybacks go to ${s.bakongId} (${s.bakongName || 'no name'}).\nChange it: /bakong yourname@wing Your Name`
-          : 'Set where paybacks arrive: /bakong yourname@wing Your Name\nUse your Bakong account ID, never a password.', chatId);
+      const NEED = 'Scan your own bank QR (Wing, ABA, ACLEDA) with any QR scanner app and send me: /bakong <the text it shows>.\nDo this once for USD and once for riel if you use both.';
+      if (/^0002\d\d/.test(args)) {
+        let q;
+        try { q = parseKhqr(args); } catch (e) { return this.send(`${e.message}\n\n${NEED}`, chatId); }
+        await this.repo.updateSettings({ bakongQr: args });
+        // The pasted text holds account details, so it does not stay in the chat.
+        await this.api('deleteMessage', { chat_id: chatId, message_id: msgId }).catch(() => {});
+        return this.send(`✅ Saved your ${q.cur === 'KHR' ? 'riel' : 'USD'} account: ${q.name || q.id} (${q.id}).\nNow send /qr.`, chatId);
       }
-      if (!isBakongId(m[1])) return this.send('That does not look like a Bakong account ID. It is written like yourname@wing.', chatId);
-      await this.repo.updateSettings({ bakongId: m[1], bakongName: m[2] });
-      return this.send(`✅ Saved. Paybacks go to ${m[1].toLowerCase()}. Now send /qr.`, chatId);
+      const s = await this.repo.getSettings();
+      const have = Object.entries(s.bakongAccts).map(([c, a]) => `${c}: ${a.name || a.id}`).join(', ');
+      return this.send(`${have ? `Paybacks go to → ${have}.\n\n` : ''}${NEED}`, chatId);
     }
 
     const s = await this.repo.getSettings();
-    if (!s.bakongId || !s.bakongName) return this.send('First tell me where to receive money: /bakong yourname@wing Your Name', chatId);
+    if (!Object.keys(s.bakongAccts).length) return this.send('First tell me where to receive money. Scan your own bank QR with any QR scanner and send me: /bakong <the text it shows>', chatId);
     const today = localNow(this.tz).date;
     let open = (await listLoans(this.repo, today)).filter((l) => !l.settled && l.dir === 'lent');
     if (!open.length) return this.send('Nobody owes you money right now.', chatId);
@@ -394,11 +396,12 @@ export class TelegramBot {
     const s = await this.repo.getSettings();
     const loan = withStatus(await this.repo.getLoan(loanId), localNow(this.tz).date);
     if (!loan || loan.settled || loan.dir !== 'lent') return this.send('That loan is already paid back.', chatId);
-    if (!s.bakongId || !s.bakongName) return this.send('First tell me where to receive money: /bakong yourname@wing Your Name', chatId);
+    const mine = s.bakongAccts[loan.cur];
+    if (!mine) return this.send(`I don't have your ${loan.cur === 'KHR' ? 'riel' : 'USD'} account yet. Scan your ${loan.cur === 'KHR' ? 'riel' : 'USD'} bank QR with any QR scanner and send me: /bakong <the text it shows>`, chatId);
     const ask = amount ?? loan.left;
     if (!(ask > 0) || ask > loan.left + 0.005) return this.send(`Only ${fmt(loan.left, loan.cur)} is left to pay back.`, chatId);
     const bill = `LN${loan.id.replace(/-/g, '').slice(0, 8)}${loan.payments.length}`;
-    const khqr = buildKhqr({ accountId: s.bakongId, name: s.bakongName, amount: ask, cur: loan.cur, bill });
+    const khqr = buildKhqr({ acct: mine.acct, name: mine.name, city: mine.city, amount: ask, cur: loan.cur, bill });
     const { default: QRCode } = await import('qrcode'); // loaded only when a QR is asked for
     const png = await QRCode.toBuffer(khqr, { margin: 2, width: 512, errorCorrectionLevel: 'M' });
     await this.sendPhoto(chatId, png, `📲 ${loan.person} pays ${fmt(ask, loan.cur)}\nScan with any Bakong banking app. Valid for 10 minutes.`);
