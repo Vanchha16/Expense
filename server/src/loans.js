@@ -135,3 +135,26 @@ export function loanLines(loans, today, { all = false } = {}) {
   }
   return lines;
 }
+
+const words = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+
+/**
+ * When money comes in from a bank alert, marks it as a payback if it clearly belongs to one open loan you lent:
+ * the payer's name matches the borrower, or the amount is exactly what one loan still owes.
+ * Returns the loan it was added to, or null. Never double counts an entry already linked to a loan.
+ */
+export async function matchLoanPayback(repo, entry, today) {
+  if (!entry || entry.type !== 'in' || await repo.loanForEntry(entry.id)) return null;
+  const open = (await repo.listLoans()).map((l) => withStatus(l, today))
+    .filter((l) => l.dir === 'lent' && !l.settled && l.cur === entry.cur && entry.amount <= l.left + EPS[l.cur]);
+  if (!open.length) return null;
+  const who = new Set(words(`${entry.counterparty || ''} ${entry.note || ''}`));
+  const byName = open.filter((l) => words(l.person).some((w) => who.has(w)));
+  const exact = open.filter((l) => Math.abs(l.left - entry.amount) < EPS[l.cur]);
+  const hit = byName.length === 1 ? byName[0] : (!byName.length && exact.length === 1 ? exact[0] : null);
+  if (!hit) return null;
+  const amount = roundAmount(entry.amount, hit.cur);
+  await repo.insertLoanPayment(hit.id, { id: uuid(), date: entry.date, amount, note: 'Matched from a bank alert', entryId: entry.id });
+  await repo.updateEntry(entry.id, { cat: 'Loan' });
+  return withStatus(await repo.getLoan(hit.id), today);
+}

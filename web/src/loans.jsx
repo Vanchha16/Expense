@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, ChevronRight, HandCoins, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { api } from './api.js';
 import { fmt, longDate, parseYmd, CURS } from './lib.js';
+import { PaybackQr } from './paybackQr.jsx';
 import { DetailRow, LoadingState, Seg, Spinner, Switch, useAsync } from './components.jsx';
 
 const DIR_OPTS = [{ value: 'lent', label: 'I lent', cls: 'i' }, { value: 'borrowed', label: 'I borrowed', cls: 'o' }];
@@ -239,6 +240,8 @@ export function LoanDetail({ id, today, onEdit, onChanged, onDeleted, toast }) {
           </div>
         </>
       )}
+
+      {!l.settled && lent && <PaybackQr loan={l} amount={pay.amount} setAmount={(a) => setPay((p) => ({ ...p, amount: a }))} />}
 
       {!l.settled && (
         <form onSubmit={record} noValidate className="card payback">

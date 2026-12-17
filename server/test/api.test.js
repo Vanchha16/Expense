@@ -952,3 +952,16 @@ test('a chat added in Settings can use the bot, and a stranger shows up as a req
   assert.equal(sent.length, 0, 'removed chats are silent again');
   await call('PUT', '/api/settings', { clearTelegramRequests: true });
 });
+
+test('loans: an incoming bank alert from the borrower is matched as a payback', async () => {
+  const today = localNow(TZ).date;
+  const L = (await call('POST', '/api/loans', { person: 'Vanna', dir: 'lent', amount: 12.34, cur: 'USD', date: addDays(today, -5) })).body;
+  const other = await call('POST', '/api/alerts', { text: 'You received 7.77 USD from SOKHA PICH to your account ***123 on Dec 13, 2026 11:20 AM. Trx. ID: 70001111' });
+  assert.equal(other.body.status, 'logged');
+  assert.equal((await call('GET', `/api/loans/${L.id}`)).body.paid, 0); // unrelated money in is left alone
+  const r = await call('POST', '/api/alerts', { text: 'You received 12.34 USD from VANNA LIM to your account ***123 on Dec 13, 2026 11:20 AM. Trx. ID: 70002222' });
+  assert.equal(r.body.status, 'logged');
+  const after = (await call('GET', `/api/loans/${L.id}`)).body;
+  assert.deepEqual([after.settled, after.paid, after.payments.length], [true, 12.34, 1]);
+  assert.equal(after.payments[0].entryId, r.body.entry.id);
+});
