@@ -138,7 +138,7 @@ export class TelegramBot {
     return sent;
   }
 
-  /** A button tap: answer it and rewrite the menu message in place. */
+  /** A button tap: answer it, send the new screen and delete the tapped message. */
   async handleButton(q) {
     const chatId = String(q.message?.chat?.id ?? '');
     await this.loadChats();
@@ -162,13 +162,10 @@ export class TelegramBot {
       }
       data = 'v:review';
     }
-    const { text, reply_markup } = await renderView(this.repo, parseView(data), localNow(this.tz));
-    try {
-      await this.api('editMessageText', { chat_id: chatId, message_id: q.message.message_id, text, reply_markup, disable_web_page_preview: true });
-    } catch (e) {
-      if (/not modified/i.test(e.message)) return; // same numbers as before
-      return this.openMenu(chatId, parseView(data)); // message can't be edited any more: send a new one
-    }
+    // Every tap sends the new screen as a fresh message and removes the one that was tapped,
+    // so the chat only ever shows the newest screen.
+    const sent = await this.openMenu(chatId, parseView(data));
+    if (sent.message_id !== q.message.message_id) await this.api('deleteMessage', { chat_id: chatId, message_id: q.message.message_id }).catch(() => {});
   }
 
   async handleUpdate(update) {
@@ -436,8 +433,12 @@ export class TelegramBot {
     if (!screen) return;
     // Remember what the screen asked for, so a plain typed message (not only a swipe-reply) answers it.
     const ref = screen.text.match(/\bref (\S+)$/)?.[1];
-    await this.repo.setTelegramAsk(chatId, ref ? { ref, messageId: msgId, name: ref.endsWith(':-') ? ask?.name : undefined } : null);
-    await this.out(chatId, screen.text, { reply_markup: screen.reply_markup }, msgId);
+    // A new message replaces the tapped one, so the question is remembered under the new message's id.
+    const sent = await this.send(screen.text, chatId, { reply_markup: screen.reply_markup });
+    await this.repo.setTelegramAsk(chatId, ref ? { ref, messageId: sent.message_id, name: ref.endsWith(':-') ? ask?.name : undefined } : null);
+    const { telegramMenus } = await this.repo.getSettings();
+    if (telegramMenus[chatId] === msgId) await this.repo.updateSettings({ telegramMenus: { [chatId]: sent.message_id } });
+    await this.api('deleteMessage', { chat_id: chatId, message_id: msgId }).catch(() => {});
   }
 
   /** A typed reply to a loan screen: a name and amount, an amount, or a pay-back amount. */

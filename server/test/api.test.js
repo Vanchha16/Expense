@@ -25,11 +25,15 @@ const fakeFetch = async (url, init = {}) => {
   if (init.body instanceof FormData) { photos.push({ method, chat: init.body.get('chat_id'), caption: init.body.get('caption'), file: init.body.get('photo') }); return { json: async () => ({ ok: true, result: { message_id: ++nextId } }) }; }
   const body = JSON.parse(init.body);
   if (method === 'getFile') return { json: async () => ({ ok: true, result: { file_path: body.file_id } }) };
-  calls.push({ method, body });
+  calls.push({ method, body, id: method === 'sendMessage' ? nextId + 1 : undefined });
   if (method === 'sendMessage') { sent.push(body); return { json: async () => ({ ok: true, result: { message_id: ++nextId } }) }; }
   if (method === 'editMessageText' && editError) return { json: async () => ({ ok: false, description: editError }) };
   return { json: async () => ({ ok: true, result: true }) };
 };
+
+// The newest screen the bot showed (a fresh message or an in-place edit), and its message id.
+const shown = () => calls.filter((c) => c.method === 'sendMessage' || c.method === 'editMessageText').at(-1);
+const shownId = () => { const c = shown(); return c.method === 'sendMessage' ? c.id : c.body.message_id; };
 
 const call = async (method, path, body, token = TOKEN) => {
   const res = await fetch(base + path, {
@@ -307,7 +311,7 @@ test('Telegram: only the allowed chat is served; forwarded alerts are logged', a
   assert.match(sent[2].text, /TELEGRAM_CHAT_ID=555/);
 });
 
-test('Telegram menu: one message with buttons, taps edit it in place, a new menu deletes the old one', async () => {
+test('Telegram menu: one message with buttons, a tap replaces the screen with a fresh message, a new menu deletes the old one', async () => {
   sent = []; calls = [];
   const msg = (chatId, text, id) => ({ update_id: 1, message: { message_id: id, chat: { id: chatId }, date: Math.floor(Date.now() / 1000), text } });
   const of = (m) => calls.filter((c) => c.method === m);
@@ -327,41 +331,41 @@ test('Telegram menu: one message with buttons, taps edit it in place, a new menu
   assert.ok(deleted.includes(menuId - 1), 'the keyboard-clearing message is removed');
   assert.deepEqual((await repo.getSettings()).telegramMenus, { 111: menuId });
 
-  // Tapping a button edits the same message; nothing new is sent.
+  // Tapping a button sends the new screen as a fresh message and deletes the tapped one: only the newest screen stays.
   calls = []; sent = [];
-  const tap = (data, chatId = 111) => bot.handleUpdate({ update_id: 2, callback_query: { id: 'q1', data, message: { message_id: menuId, chat: { id: chatId } } } });
+  let cur = menuId;
+  const tap = async (data, chatId = 111) => {
+    await bot.handleUpdate({ update_id: 2, callback_query: { id: 'q1', data, message: { message_id: cur, chat: { id: chatId } } } });
+    if (chatId === 111 && of('sendMessage').length) cur = nextId;
+  };
   await tap('v:week');
   assert.equal(of('answerCallbackQuery').length, 1);
-  const edit = of('editMessageText')[0].body;
-  assert.equal(edit.message_id, menuId);
-  assert.match(edit.text, /^🗓 This week/);
-  assert.ok(edit.reply_markup.inline_keyboard.flat().some((b) => b.text === '🏠 Back to summary'));
+  assert.equal(of('editMessageText').length, 0);
+  const week = of('sendMessage').at(-1).body;
+  assert.match(week.text, /^🗓 This week/);
+  assert.ok(week.reply_markup.inline_keyboard.flat().some((b) => b.text === '🏠 Back to summary'));
+  assert.ok(of('deleteMessage').some((c) => c.body.message_id === menuId), 'the tapped menu is removed');
+  assert.deepEqual((await repo.getSettings()).telegramMenus, { 111: nextId });
   await tap('v:month:1');
-  const prev = of('editMessageText')[1].body;
+  const prev = of('sendMessage').at(-1).body;
   assert.match(prev.text, /^📆 \w+ \d{4}/);
   assert.deepEqual(prev.reply_markup.inline_keyboard[1].map((b) => b.callback_data), ['v:month:2', 'v:month:0']);
   await tap('v:today');
-  assert.match(of('editMessageText')[2].body.text, /^📅 Today/);
+  assert.match(of('sendMessage').at(-1).body.text, /^📅 Today/);
   await tap('v:loans');
-  assert.match(of('editMessageText')[3].body.text, /^🤝 Loans/);
-  assert.equal(sent.length, 0);
-
-  // Same view twice: Telegram says "not modified", which is fine.
-  editError = 'Bad Request: message is not modified';
-  await tap('v:loans');
-  assert.equal(sent.length, 0);
-  editError = null;
+  assert.match(of('sendMessage').at(-1).body.text, /^🤝 Loans/);
+  assert.equal(of('editMessageText').length, 0);
 
   // A stranger's tap does nothing.
   calls = [];
   await tap('v:home', 999);
-  assert.equal(of('editMessageText').length, 0);
+  assert.equal(of('sendMessage').length + of('editMessageText').length, 0);
 
   // A typed command sends a fresh menu and deletes the previous menu message.
   calls = []; sent = [];
   await bot.handleUpdate(msg(111, '/today', 8));
   assert.match(sent[0].text, /^📅 Today/);
-  assert.deepEqual(of('deleteMessage').map((c) => c.body.message_id).sort(), [8, menuId].sort());
+  assert.deepEqual(of('deleteMessage').map((c) => c.body.message_id).sort(), [8, cur].sort());
   assert.deepEqual((await repo.getSettings()).telegramMenus, { 111: nextId });
 
   // A tap on the old reply keyboard still works and removes that keyboard.
@@ -578,7 +582,7 @@ test('Telegram review: dismiss, log a ready alert, and finish an unreadable one 
     calls = []; sent = [];
     const msgId = 900;
     const tap = (data) => bot.handleUpdate({ update_id: 3, callback_query: { id: 'r', data, message: { message_id: msgId, chat: { id: 111 } } } });
-    const lastEdit = () => calls.filter((c) => c.method === 'editMessageText').at(-1).body;
+    const lastEdit = () => shown().body;
 
     await tap('v:review:' + unreadable.id);
     assert.match(lastEdit().text, /Reply to this message with the amount/);
@@ -586,8 +590,8 @@ test('Telegram review: dismiss, log a ready alert, and finish an unreadable one 
     assert.ok(!labels.includes('✅ Log it') && labels.includes('🗑 Dismiss'));
 
     // Replying "2.5 coffee" logs it against that alert.
-    const shown = lastEdit().text;
-    await bot.handleUpdate({ update_id: 4, message: { message_id: 901, chat: { id: 111 }, date: 1, text: '2.5 coffee', reply_to_message: { message_id: msgId, text: shown } } });
+    const shownText = lastEdit().text;
+    await bot.handleUpdate({ update_id: 4, message: { message_id: 901, chat: { id: 111 }, date: 1, text: '2.5 coffee', reply_to_message: { message_id: shownId(), text: shownText } } });
     assert.match(lastEdit().text, /^✅ Logged −\$2\.50 · Coffee/);
     assert.equal((await repo.getAlert(unreadable.id)).status, 'logged');
 
@@ -656,8 +660,7 @@ test('Telegram loan buttons: pick a name, an amount, pay in full or half, and an
   sent = []; calls = [];
   let id = 800;
   const msgId = 950;
-  const edits = () => calls.filter((c) => c.method === 'editMessageText');
-  const last = () => edits().at(-1).body;
+  const last = () => shown().body;
   const flat = (b) => b.reply_markup.inline_keyboard.flat();
   const tap = (data) => bot.handleUpdate({ update_id: id, callback_query: { id: `cb${id++}`, data, message: { message_id: msgId, chat: { id: 111 } } } });
   const loans = async () => (await call('GET', '/api/loans')).body.filter((l) => l.person.startsWith('Btn'));
@@ -709,7 +712,7 @@ test('Telegram loan prompts accept plain typed messages, not only swipe-replies'
   sent = []; calls = [];
   let id = 900;
   const msgId = 980;
-  const last = () => calls.filter((c) => c.method === 'editMessageText').at(-1).body;
+  const last = () => shown().body;
   const tap = (data) => bot.handleUpdate({ update_id: id, callback_query: { id: `pl${id++}`, data, message: { message_id: msgId, chat: { id: 111 } } } });
   const type = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
   const mine = async () => (await call('GET', '/api/loans')).body.filter((l) => l.person.startsWith('Plain'));
@@ -1003,4 +1006,16 @@ test('telegram: /bakong learns the account from your own QR and /qr sends a payb
   await call('POST', '/api/loans', { person: 'Usdtest', dir: 'lent', amount: 5, cur: 'USD', date: addDays(today, -1) });
   await say('/qr Usdtest');
   assert.match(sent.at(-1).text, /USD account yet/);
+});
+
+test('Telegram loans: tapping I lent sends a fresh screen, deletes the tapped one and remembers the new message for the answer', async () => {
+  calls = []; sent = [];
+  const tappedId = 4242;
+  await bot.handleUpdate({ update_id: 5000, callback_query: { id: 'fresh1', data: 'l:new:L', message: { message_id: tappedId, chat: { id: 111 } } } });
+  assert.equal(calls.filter((c) => c.method === 'editMessageText').length, 0);
+  const screen = calls.filter((c) => c.method === 'sendMessage').at(-1);
+  assert.match(screen.body.text, /I lent · who\?/);
+  assert.ok(calls.some((c) => c.method === 'deleteMessage' && c.body.message_id === tappedId));
+  assert.equal((await bot.repo.getTelegramAsk('111')).messageId, screen.id);
+  await bot.repo.setTelegramAsk('111', null);
 });
