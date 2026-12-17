@@ -441,6 +441,11 @@ export function createSqlRepo(driver, db) {
     async deleteLoanPayment(loanId, id) {
       return (await run('DELETE FROM loan_payments WHERE id = ? AND loan_id = ?', [id, loanId])) > 0;
     },
+    // Moves a loan's or payback's link from one money entry to another (a hand-logged copy to the bank's own).
+    async relinkLoanEntry(fromId, toId) {
+      await run('UPDATE loans SET entry_id = ? WHERE entry_id = ?', [toId, fromId]);
+      await run('UPDATE loan_payments SET entry_id = ? WHERE entry_id = ?', [toId, fromId]);
+    },
     // The loan a money in/out entry belongs to, if it was logged by one.
     async loanForEntry(entryId) {
       const r = (await q(`SELECT l.id, l.person, l.dir FROM loans l WHERE l.entry_id = ?

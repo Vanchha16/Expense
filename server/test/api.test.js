@@ -1127,3 +1127,95 @@ test('telegram: send your bank QR as a picture; it is read, saved, and your own 
   assert.equal(await decodeQrFromImage(new Uint8Array(await card.file.arrayBuffer())), staticQr);
   assert.ok(calls.some((c) => c.method === 'deleteMessage' && c.body.message_id === 888));
 });
+
+test('loans: one payback logged by hand and by the bank alert counts once, in either order', async () => {
+  const entriesOn = async (amount) => (await call('GET', '/api/entries?from=2026-12-12&to=2026-12-14')).body.filter((e) => e.amount === amount);
+  // Hand first, alert second.
+  const A = (await call('POST', '/api/loans', { person: 'Twinone', dir: 'lent', amount: 31.11, cur: 'USD', date: '2026-12-01' })).body;
+  await call('POST', `/api/loans/${A.id}/payments`, { amount: 10.11, date: '2026-12-13', logMoney: true });
+  const r = await call('POST', '/api/alerts', { text: 'You received 10.11 USD from TWINONE KIM to your account ***123 on Dec 13, 2026 11:20 AM. Trx. ID: 70003001' });
+  let a = (await call('GET', `/api/loans/${A.id}`)).body;
+  assert.deepEqual([a.paid, a.payments.length], [10.11, 1]);
+  assert.equal(a.payments[0].entryId, r.body.entry.id); // now points at the bank's entry
+  assert.equal((await entriesOn(10.11)).length, 1); // the hand copy is gone
+  // Alert first (nobody matched), hand second: the hand record takes the bank's entry.
+  const B = (await call('POST', '/api/loans', { person: 'Twintwo', dir: 'lent', amount: 32.22, cur: 'USD', date: '2026-12-01' })).body;
+  const r2 = await call('POST', '/api/alerts', { text: 'You received 10.22 USD from SOMEONE ELSE to your account ***123 on Dec 13, 2026 11:21 AM. Trx. ID: 70003002' });
+  await call('POST', `/api/loans/${B.id}/payments`, { amount: 10.22, date: '2026-12-13', logMoney: true });
+  const b = (await call('GET', `/api/loans/${B.id}`)).body;
+  assert.equal(b.payments[0].entryId, r2.body.entry.id);
+  assert.equal((await entriesOn(10.22)).length, 1);
+});
+
+test('loans: lending logged by hand and the bank alert for sending it count once', async () => {
+  const today = localNow(TZ).date;
+  const L = (await call('POST', '/api/loans', { person: 'Lendtwin', dir: 'lent', amount: 13.31, cur: 'USD', date: today, logMoney: true })).body;
+  const r = await call('POST', '/api/alerts', { text: 'ABA: You paid USD 13.31 to LENDTWIN KIM. Trx. ID: 70005001' });
+  assert.equal(r.body.status, 'logged');
+  assert.equal((await call('GET', `/api/loans/${L.id}`)).body.entryId, r.body.entry.id);
+  const outs = (await call('GET', `/api/entries?from=${addDays(today, -1)}&to=${addDays(today, 1)}`)).body.filter((e) => e.amount === 13.31);
+  assert.equal(outs.length, 1);
+  assert.equal(outs[0].cat, 'Loan');
+});
+
+test('loans: removing a payback that came from a bank alert keeps the bank money', async () => {
+  const L = (await call('POST', '/api/loans', { person: 'Keepme', dir: 'lent', amount: 14.41, cur: 'USD', date: '2026-12-01' })).body;
+  const r = await call('POST', '/api/alerts', { text: 'You received 14.41 USD from KEEPME SOK to your account ***123 on Dec 13, 2026 11:22 AM. Trx. ID: 70004001' });
+  const p = (await call('GET', `/api/loans/${L.id}`)).body.payments[0];
+  assert.equal(p.entryId, r.body.entry.id);
+  await call('DELETE', `/api/loans/${L.id}/payments/${p.id}`);
+  const e = await call('GET', `/api/entries/${r.body.entry.id}`);
+  assert.equal(e.status, 200);
+  assert.notEqual(e.body.cat, 'Loan');
+  assert.equal((await call('GET', `/api/loans/${L.id}`)).body.paid, 0);
+  // Deleting a loan also keeps the bank's money but removes the entries the loan made itself.
+  const M = (await call('POST', '/api/loans', { person: 'Keeptoo', dir: 'lent', amount: 9.99, cur: 'USD', date: '2026-12-01', logMoney: true })).body;
+  const r2 = await call('POST', '/api/alerts', { text: 'You received 3.33 USD from KEEPTOO SOK to your account ***123 on Dec 13, 2026 11:23 AM. Trx. ID: 70004002' });
+  await call('DELETE', `/api/loans/${M.id}`);
+  assert.equal((await call('GET', `/api/entries/${r2.body.entry.id}`)).status, 200);
+  assert.equal((await call('GET', `/api/entries/${M.entryId}`)).status, 404);
+});
+
+test('loans: a short name like "Ah Zu" matches the payer by name', async () => {
+  const L = (await call('POST', '/api/loans', { person: 'Ah Zu', dir: 'lent', amount: 16.61, cur: 'USD', date: '2026-12-01' })).body;
+  await call('POST', '/api/alerts', { text: 'You received 5.00 USD from AH ZU to your account ***123 on Dec 13, 2026 11:24 AM. Trx. ID: 70006001' });
+  assert.equal((await call('GET', `/api/loans/${L.id}`)).body.paid, 5);
+  await call('POST', '/api/alerts', { text: 'You received 5.00 USD from ZU KHAN to your account ***123 on Dec 13, 2026 11:25 AM. Trx. ID: 70006002' });
+  assert.equal((await call('GET', `/api/loans/${L.id}`)).body.paid, 5); // only part of the name: not matched
+});
+
+test('telegram: riel paid on a dollar loan is offered (with your rate) and counted converted; a repeat hand record asks first', async () => {
+  let id = 95000;
+  const say = (text) => bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text } });
+  const tap = (data) => bot.handleUpdate({ update_id: id, callback_query: { id: `cx${id++}`, data, message: { message_id: 779, chat: { id: 111 }, text: 'x' } } });
+  const L = (await call('POST', '/api/loans', { person: 'Rielpay', dir: 'lent', amount: 20, cur: 'USD', date: '2026-12-01' })).body;
+  await call('PUT', '/api/settings', { rate: 0 });
+  sent = [];
+  await say('You received 40,000 KHR from NOBODY KNOWN to your account ***123 on Dec 13, 2026 11:30 AM. Trx. ID: 70007001');
+  assert.ok(!(sent.at(-1).reply_markup?.inline_keyboard || []).flat().some((b) => /Rielpay/.test(b.text))); // no rate: not offered
+  await call('PUT', '/api/settings', { rate: 4000 });
+  sent = [];
+  await say('You received 40,000 KHR from NOBODY KNOWN to your account ***123 on Dec 13, 2026 11:31 AM. Trx. ID: 70007002');
+  const btn = sent.at(-1).reply_markup.inline_keyboard.flat().find((b) => /Rielpay/.test(b.text));
+  assert.match(btn.text, /USD loan/);
+  await tap(btn.callback_data);
+  let loan = (await call('GET', `/api/loans/${L.id}`)).body;
+  assert.deepEqual([loan.paid, loan.left], [10, 10]);
+  assert.match(loan.payments[0].note, /40,000 ៛ at 4,000 riel per \$1/);
+  await call('PUT', '/api/settings', { rate: 0 });
+
+  // A same-day bank payback, then "record it by hand" for the same amount: the bot asks before counting it twice.
+  const today = localNow(TZ).date;
+  const M = (await call('POST', '/api/loans', { person: 'Askagain', dir: 'lent', amount: 30, cur: 'USD', date: '2026-12-01' })).body;
+  await call('POST', '/api/alerts', { text: 'ABA: You received USD 7.00 from ASKAGAIN TEST. Trx. ID: 70008001' });
+  assert.equal((await call('GET', `/api/loans/${M.id}`)).body.paid, 7);
+  sent = []; calls = [];
+  await bot.loanChat({ kind: 'theyPaid', person: 'Askagain', amount: 7, cur: 'USD' }, 111, 95999);
+  const q = [...sent, ...calls.map((c) => c.body)].reverse().find((m) => /already recorded from your bank alert/.test(m?.text || ''));
+  assert.ok(q, 'asks before recording the same money twice');
+  assert.equal((await call('GET', `/api/loans/${M.id}`)).body.paid, 7);
+  const again = q.reply_markup.inline_keyboard.flat().find((b) => /another/.test(b.text));
+  await tap(again.callback_data); // "Yes, another $7.00" records the second payment
+  assert.equal((await call('GET', `/api/loans/${M.id}`)).body.paid, 14);
+  void today;
+});

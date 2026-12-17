@@ -4,6 +4,7 @@
 import { ValidationError, roundAmount } from './model.js';
 import { isYmd } from './time.js';
 import { fmt } from './format.js';
+import { OWN_TRANSFER } from './categorize.js';
 
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
 const uuid = () => globalThis.crypto.randomUUID();
@@ -39,6 +40,63 @@ export function withStatus(loan, today) {
   return { ...loan, paid, left, settled, overdueDays };
 }
 
+const DAY_MS = 864e5;
+const sameMoney = (e, { type, amount, cur, date }) => e.type === type && e.cur === cur
+  && Math.abs(e.amount - amount) < EPS[cur] && Math.abs(Date.parse(e.date) - Date.parse(date)) <= DAY_MS;
+async function entriesAround(repo, date) {
+  const day = (offset) => new Date(Date.parse(date) + offset * DAY_MS).toISOString().slice(0, 10);
+  return repo.listEntries({ from: day(-1), to: day(1) });
+}
+
+/** A bank-alert entry for this same money that no loan uses yet: logging it again would count it twice. */
+async function findBankTwin(repo, money) {
+  for (const e of await entriesAround(repo, money.date)) {
+    if (e.source === 'bank' && e.cat !== OWN_TRANSFER && sameMoney(e, money) && !(await repo.loanForEntry(e.id))) return e;
+  }
+  return null;
+}
+
+/** The money in/out a loan screen logs: the bank's own entry when its alert already arrived, else a new one. */
+async function logLoanMoney(repo, money, note, person) {
+  const twin = await findBankTwin(repo, money);
+  if (twin) {
+    await repo.updateEntry(twin.id, { cat: 'Loan' });
+    return twin.id;
+  }
+  const e = await repo.createEntry({ ...money, cat: 'Loan', note }, { source: 'manual', counterparty: person });
+  return e?.id || null;
+}
+
+/**
+ * A bank alert that arrives after you logged the same loan or payback by hand (Telegram or the app):
+ * the loan now points at the bank's entry and the hand-made copy is removed, so the money counts once.
+ * Returns { loan, kind: 'loan' | 'payment' } or null.
+ */
+export async function absorbHandTwin(repo, entry, today) {
+  if (!entry || entry.source !== 'bank') return null;
+  for (const e of await entriesAround(repo, entry.date)) {
+    if (e.id === entry.id || e.source !== 'manual' || e.cat !== 'Loan' || !sameMoney(e, entry)) continue;
+    const owner = await repo.loanForEntry(e.id);
+    if (!owner) continue;
+    const loan = await repo.getLoan(owner.id);
+    const kind = loan.entryId === e.id ? 'loan' : 'payment';
+    await repo.relinkLoanEntry(e.id, entry.id);
+    await repo.updateEntry(entry.id, { cat: 'Loan' });
+    await repo.deleteEntry(e.id);
+    return { loan: withStatus(await repo.getLoan(owner.id), today), kind };
+  }
+  return null;
+}
+
+/** Removes the money entries a loan made itself; a bank alert's entry stays, as normal money in/out. */
+async function releaseEntry(repo, entryId) {
+  if (!entryId) return;
+  const e = await repo.getEntry(entryId);
+  if (!e) return;
+  if (e.source === 'bank') await repo.updateEntry(e.id, { cat: e.cat === 'Loan' ? 'Transfer' : e.cat });
+  else await repo.deleteEntry(e.id);
+}
+
 const lentNote = (l) => (l.dir === 'lent' ? `Lent to ${l.person}` : `Borrowed from ${l.person}`);
 const backNote = (l) => (l.dir === 'lent' ? `Paid back by ${l.person}` : `Paid back to ${l.person}`);
 
@@ -47,9 +105,7 @@ export async function createLoan(repo, input, today) {
   const id = uuid();
   let entryId = null;
   if (input.logMoney) {
-    const e = await repo.createEntry({ type: l.dir === 'lent' ? 'out' : 'in', amount: l.amount, cur: l.cur, date: l.date, cat: 'Loan', note: lentNote(l) },
-      { source: 'manual', counterparty: l.person });
-    entryId = e?.id || null;
+    entryId = await logLoanMoney(repo, { type: l.dir === 'lent' ? 'out' : 'in', amount: l.amount, cur: l.cur, date: l.date }, lentNote(l), l.person);
   }
   await repo.insertLoan({ id, ...l, entryId });
   return withStatus(await repo.getLoan(id), today);
@@ -64,7 +120,8 @@ export async function updateLoan(repo, id, input, today) {
   if (l.amount + EPS[l.cur] < paid) throw new ValidationError(`${fmt(paid, l.cur)} is already paid back, so the amount can't be less than that.`);
   await repo.updateLoan(id, l);
   // Keep the money in/out entry it made in step, if it still exists.
-  if (old.entryId && (await repo.getEntry(old.entryId))) {
+  const linked = old.entryId ? await repo.getEntry(old.entryId) : null;
+  if (linked && linked.source !== 'bank') {
     await repo.updateEntry(old.entryId, { type: l.dir === 'lent' ? 'out' : 'in', amount: l.amount, cur: l.cur, date: l.date, note: lentNote(l) });
   }
   return withStatus(await repo.getLoan(id), today);
@@ -73,8 +130,10 @@ export async function updateLoan(repo, id, input, today) {
 export async function deleteLoan(repo, id) {
   const old = await repo.getLoan(id);
   if (!old) return false;
-  for (const eid of [old.entryId, ...old.payments.map((p) => p.entryId)]) if (eid) await repo.deleteEntry(eid);
-  return repo.deleteLoan(id);
+  const entryIds = [old.entryId, ...old.payments.map((p) => p.entryId)];
+  const gone = await repo.deleteLoan(id);
+  for (const eid of entryIds) await releaseEntry(repo, eid);
+  return gone;
 }
 
 export async function addPayment(repo, loanId, input, today) {
@@ -88,9 +147,7 @@ export async function addPayment(repo, loanId, input, today) {
   const note = str(input.note, 140);
   let entryId = null;
   if (input.logMoney) {
-    const e = await repo.createEntry({ type: loan.dir === 'lent' ? 'in' : 'out', amount, cur: loan.cur, date, cat: 'Loan', note: note || backNote(loan) },
-      { source: 'manual', counterparty: loan.person });
-    entryId = e?.id || null;
+    entryId = await logLoanMoney(repo, { type: loan.dir === 'lent' ? 'in' : 'out', amount, cur: loan.cur, date }, note || backNote(loan), loan.person);
   }
   await repo.insertLoanPayment(loanId, { id: uuid(), date, amount, note, entryId });
   return withStatus(await repo.getLoan(loanId), today);
@@ -100,8 +157,8 @@ export async function deletePayment(repo, loanId, paymentId, today) {
   const loan = await repo.getLoan(loanId);
   const p = loan?.payments.find((x) => x.id === paymentId);
   if (!p) return null;
-  if (p.entryId) await repo.deleteEntry(p.entryId);
   await repo.deleteLoanPayment(loanId, paymentId);
+  await releaseEntry(repo, p.entryId);
   return withStatus(await repo.getLoan(loanId), today);
 }
 
@@ -136,11 +193,27 @@ export function loanLines(loans, today, { all = false } = {}) {
   return lines;
 }
 
-const words = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+const allWords = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const words = (s) => allWords(s).filter((w) => w.length >= 3);
+/** The payer is this person: one of the person's longer name words appears, or every word of a short name ("Ah Yi"). */
+function nameMatches(person, payerWords) {
+  const all = allWords(person);
+  return all.some((w) => w.length >= 3 && payerWords.has(w)) || (all.length > 0 && all.every((w) => payerWords.has(w)));
+}
+
+/** Converts between USD and riel with your rate (riel per $1); null when no rate is set. */
+export function convert(amount, from, to, rate) {
+  if (from === to) return amount;
+  if (!(rate > 0)) return null;
+  return roundAmount(from === 'KHR' ? amount / rate : amount * rate, to);
+}
 
 /** Records incoming money as a payback on a loan: up to what is left, the rest of the entry stays normal money in. */
-export async function recordPayback(repo, loan, entry, today, note = 'Matched from a bank alert') {
-  const amount = roundAmount(Math.min(entry.amount, loan.left), loan.cur);
+export async function recordPayback(repo, loan, entry, today, note = 'Matched from a bank alert', rate = 0) {
+  const inLoanCur = convert(entry.amount, entry.cur, loan.cur, rate);
+  if (inLoanCur == null) throw new ValidationError(`Set your riel rate first, to count ${entry.cur} against a ${loan.cur} loan.`);
+  const amount = roundAmount(Math.min(inLoanCur, loan.left), loan.cur);
+  if (entry.cur !== loan.cur) note = `${note} (${fmt(entry.amount, entry.cur)} at ${rate.toLocaleString('en-US')} riel per $1)`;
   await repo.insertLoanPayment(loan.id, { id: uuid(), date: entry.date, amount, note, entryId: entry.id });
   await repo.updateEntry(entry.id, { cat: 'Loan' });
   return { ...withStatus(await repo.getLoan(loan.id), today), paidNow: amount };
@@ -148,7 +221,7 @@ export async function recordPayback(repo, loan, entry, today, note = 'Matched fr
 
 /** Open loans you lent, in the currency of an incoming entry: who could this money be from? */
 export async function openLentLoans(repo, cur, today) {
-  return (await repo.listLoans()).map((l) => withStatus(l, today)).filter((l) => l.dir === 'lent' && !l.settled && l.cur === cur);
+  return (await repo.listLoans()).map((l) => withStatus(l, today)).filter((l) => l.dir === 'lent' && !l.settled && (!cur || l.cur === cur));
 }
 
 /**
@@ -161,8 +234,8 @@ export async function matchLoanPayback(repo, entry, today) {
   if (!entry || entry.type !== 'in' || await repo.loanForEntry(entry.id)) return null;
   const open = await openLentLoans(repo, entry.cur, today);
   if (!open.length) return null;
-  const who = new Set(words(`${entry.counterparty || ''} ${entry.note || ''}`));
-  const byName = open.filter((l) => words(l.person).some((w) => who.has(w)));
+  const who = new Set(allWords(`${entry.counterparty || ''} ${entry.note || ''}`));
+  const byName = open.filter((l) => nameMatches(l.person, who));
   const exact = open.filter((l) => Math.abs(l.left - entry.amount) < EPS[l.cur]);
   const hit = byName.length === 1 ? byName[0] : (!byName.length && exact.length === 1 ? exact[0] : null);
   return hit ? recordPayback(repo, hit, entry, today) : null;

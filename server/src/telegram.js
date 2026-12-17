@@ -298,7 +298,7 @@ export class TelegramBot {
       .catch(() => this.send(text, chatId, extra));
   }
 
-  async loanChat({ kind, person, amount, cur }, chatId, messageId, { loanId = null, editId = null, claim = `telegram:loan:${chatId}:${messageId}` } = {}) {
+  async loanChat({ kind, person, amount, cur }, chatId, messageId, { loanId = null, editId = null, claim = `telegram:loan:${chatId}:${messageId}`, again = false } = {}) {
     if (!claim || !(await this.repo.claimTelegramMessage(claim))) return;
     const send = (text, extra) => this.out(chatId, text, extra, editId);
     const loansRow = [{ text: '🤝 Loans', callback_data: 'v:loans' }];
@@ -323,8 +323,20 @@ export class TelegramBot {
       }
       const target = (amount && who.find((l) => l.cur === cur)) || (amount ? null : who[0]);
       if (!target) return send(`${who[0].person} has ${who.map((l) => fmt(l.left, l.cur)).join(' and ')} left. Type the amount in that currency, like ${who[0].cur === 'USD' ? '$5' : '5000៛'}.`);
-      const before = new Set(target.payments.map((p) => p.id));
       const paid = amount || target.left;
+      // The bank alert may already have recorded this exact payback: ask before counting it a second time.
+      if (!again) {
+        const recent = [];
+        for (const p of target.payments) {
+          if (Math.abs(p.amount - paid) > 0.005 || Math.abs(Date.parse(p.date) - Date.parse(date)) > 864e5 || !p.entryId) continue;
+          if ((await this.repo.getEntry(p.entryId))?.source === 'bank') recent.push(p);
+        }
+        if (recent.length) {
+          return send(`${fmt(paid, target.cur)} from ${target.person} is already recorded from your bank alert (${recent[0].date}).\nIs this a second payment?`,
+            { reply_markup: { inline_keyboard: [[{ text: `Yes, another ${fmt(paid, target.cur)}`, callback_data: `l:again:${target.id}:${paid}` }], [{ text: 'No, it is the same one', callback_data: 'v:loans' }]] } });
+        }
+      }
+      const before = new Set(target.payments.map((p) => p.id));
       const after = await addPayment(this.repo, target.id, { amount: paid, date, logMoney: true }, date);
       const payment = after.payments.find((p) => !before.has(p.id));
       const head = dir === 'lent' ? `✅ ${after.person} paid you back ${fmt(paid, after.cur)}` : `✅ You paid back ${after.person} ${fmt(paid, after.cur)}`;
@@ -466,9 +478,11 @@ export class TelegramBot {
     if (loanId === '-') return keep(`${q.message.text || ''}\n\nOK, left as normal money in.`.trim());
     const entry = await this.repo.getEntry(entryId);
     const loan = withStatus(await this.repo.getLoan(loanId), today);
-    if (!entry || entry.type !== 'in' || !loan || loan.settled || loan.dir !== 'lent' || loan.cur !== entry.cur) return keep('That payback can no longer be recorded.');
+    if (!entry || entry.type !== 'in' || !loan || loan.settled || loan.dir !== 'lent') return keep('That payback can no longer be recorded.');
     if (await this.repo.loanForEntry(entry.id)) return keep('This money is already recorded as a payback.');
-    const done = await recordPayback(this.repo, loan, entry, today, 'Confirmed in Telegram');
+    const { rate } = await this.repo.getSettings();
+    if (loan.cur !== entry.cur && !(rate > 0)) return keep(`${loan.person}'s loan is in ${loan.cur}. Set your riel rate in the app first, then I can count ${entry.cur} against it.`);
+    const done = await recordPayback(this.repo, loan, entry, today, 'Confirmed in Telegram', rate);
     return keep(paidBackText(done));
   }
 
@@ -490,6 +504,12 @@ export class TelegramBot {
       }
       await this.repo.setTelegramAsk(chatId, null);
       return this.loanChat({ kind: a === 'L' ? 'lend' : 'borrow', person, amount, cur }, chatId, msgId, { editId: msgId, claim });
+    }
+    if (kind === 'again') {
+      const loan = withStatus(await this.repo.getLoan(a), today);
+      const amount = Number(b);
+      if (!loan || loan.settled || !(amount > 0)) return this.out(chatId, '✅ That loan is already paid back.', { reply_markup: { inline_keyboard: [[{ text: '‹ Loans', callback_data: 'v:loans' }]] } }, msgId);
+      return this.loanChat({ kind: loan.dir === 'lent' ? 'theyPaid' : 'iPaid', person: loan.person, amount, cur: loan.cur }, chatId, msgId, { loanId: loan.id, editId: msgId, claim, again: true });
     }
     if (kind === 'full' || kind === 'half') {
       const loan = (await listLoans(this.repo, today)).find((l) => l.id === a);
@@ -655,7 +675,7 @@ export function replyExtra(result) {
   if (result.status === 'logged' && result.loanOptions?.length) {
     const id = result.entry.id;
     return { reply_markup: { inline_keyboard: [
-      ...result.loanOptions.map((l) => [{ text: `🤝 ${l.person} paid back`.slice(0, 40), callback_data: `l:cm:${id}:${l.id}` }]),
+      ...result.loanOptions.map((l) => [{ text: `🤝 ${l.person} paid back${l.cur && l.cur !== result.entry.cur ? ` (${l.cur} loan)` : ''}`.slice(0, 40), callback_data: `l:cm:${id}:${l.id}` }]),
       [{ text: 'No, not a payback', callback_data: `l:cm:${id}:-` }],
     ] } };
   }
@@ -678,7 +698,12 @@ export function replyFor(result) {
     if (e.counterparty) lines.push(`👤 ${e.counterparty}`);
     if (e.bank) lines.push(`🏦 ${e.bank}`);
     lines.push(`🕒 ${e.date}${e.time ? ' ' + e.time : ''}`);
-    if (result.loan) lines.push('', paidBackText(result.loan));
+    if (result.handTwin) {
+      const { loan, kind } = result.handTwin;
+      lines.push('', kind === 'loan'
+        ? `🤝 This is the money you lent ${loan.person}, already in Loans. Counted once.`
+        : `🤝 This is ${loan.person}'s payback you already recorded. Counted once · ${loan.settled ? 'all paid back ✅' : `${fmt(loan.left, loan.cur)} left`}`);
+    } else if (result.loan) lines.push('', paidBackText(result.loan));
     else if (result.loanOptions?.length) lines.push('', 'Is this a payback from someone you lent to?');
     return lines.join('\n');
   }
