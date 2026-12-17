@@ -22,6 +22,8 @@ export function createApp({
 }) {
   const app = express();
   app.disable('x-powered-by');
+  // A payment on a loan (bank alert, Telegram or the app) takes down the payback QR the bot showed for it.
+  if (bot?.enabled) repo.onLoanPaid = (loanId) => bot.clearPaybackQr(loanId);
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' });
     if (config.corsOrigin) {

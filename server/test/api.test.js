@@ -1227,3 +1227,42 @@ test('loans: a matched payback does not teach that the payer\'s later money is a
   const next = await call('POST', '/api/alerts', { text: 'You received 3.00 USD from LEARNY TEST to your account ***123 on Dec 13, 2026 11:41 AM. Trx. ID: 70009002' });
   assert.notEqual(next.body.entry.cat, 'Loan');
 });
+
+test('telegram: the payback QR picture is deleted once that loan gets paid', async () => {
+  const today = localNow(TZ).date;
+  const L = (await call('POST', '/api/loans', { person: 'Qrgone', dir: 'lent', amount: 70, cur: 'USD', date: addDays(today, -2) })).body;
+  const other = (await call('POST', '/api/loans', { person: 'Qrstays', dir: 'lent', amount: 9, cur: 'USD', date: addDays(today, -2) })).body;
+  let id = 9900;
+  const tapMsg = (data) => bot.handleUpdate({ update_id: id, callback_query: { id: `qg${id++}`, data, message: { message_id: 4400, chat: { id: 111 } } } });
+  const body = '000201010211' + '3042' + '0014wing_khqr@wing' + '0109100000002' + '0207WINGPAY' + '5204599953038405802KH5911TEST PERSON6010Phnom Penh' + '6304';
+  await bot.handleUpdate({ update_id: id, message: { message_id: id++, chat: { id: 111 }, date: 1, text: `/bakong ${body + crc16(body)}` } });
+  await tapMsg(`l:pay:${other.id}`);
+  const otherQr = nextId;
+  await tapMsg(`l:pay:${L.id}`);
+  const qr = nextId;
+  assert.match(photos.at(-1).caption, /Qrgone owes you \$70\.00/);
+
+  // A part paid by bank alert: the QR showing the old $70 goes away.
+  calls = [];
+  const r = await call('POST', '/api/alerts', { text: 'You received 20.00 USD from QRGONE TEST to your account ***123 on Dec 13, 2026 11:20 AM. Trx. ID: 70077001' });
+  assert.equal(r.body.entry.cat, 'Loan');
+  const deleted = () => calls.filter((c) => c.method === 'deleteMessage').map((c) => c.body.message_id);
+  assert.deepEqual(deleted(), [qr]);
+
+  // A new QR for the $50 left, then the rest paid in the app: that QR goes too, the other loan's QR stays.
+  await tapMsg(`l:pay:${L.id}`);
+  const qr2 = nextId;
+  calls = [];
+  const done = (await call('POST', `/api/loans/${L.id}/payments`, { amount: 50 })).body;
+  assert.equal(done.settled, true);
+  assert.deepEqual(deleted(), [qr2]);
+  assert.ok(!deleted().includes(otherQr));
+
+  // Deleting a loan takes its QR down as well, and only once.
+  calls = [];
+  assert.equal((await call('DELETE', `/api/loans/${other.id}`)).status, 204);
+  assert.deepEqual(deleted(), [otherQr]);
+  calls = [];
+  await call('POST', '/api/alerts', { text: 'You received 1.00 USD from NOBODY ELSE to your account ***123 on Dec 13, 2026 11:30 AM. Trx. ID: 70077002' });
+  assert.deepEqual(deleted(), []);
+});
